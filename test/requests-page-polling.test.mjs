@@ -29,7 +29,8 @@ const el = {
   }),
 };
 export const view = () => el;
-export const api = async () => {
+export const api = async (p) => {
+  if (p !== '/api/requests') return []; // the radio play downloads (fork) are not counted
   calls.api++;
   return [{ id: 'r1', status: 'downloading', createdAt: '2026-01-01', book: { title: 'X', authors: ['A'], narrators: [] }, requestedBy: { id: 'u1' } }];
 };

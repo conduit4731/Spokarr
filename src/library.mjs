@@ -3,7 +3,7 @@ import { absItems } from './abs.mjs';
 import path from 'node:path';
 import { LIBRARY_DIR, state } from './store.mjs';
 import { safeName, seriesKey } from './util.mjs';
-import { gapsOf, has, lastRadioCheck, ownedEpisodes } from './radioplay.mjs';
+import { gapsOf, has, lastRadioCheck, ownedEpisodes, sabEpisodes } from './radioplay.mjs';
 import { lastCatalog } from './publisher.mjs';
 
 /** What the publisher's list adds: episodes out after the highest one owned, and those still to come */
@@ -54,6 +54,17 @@ export async function libraryIndex() {
   return series;
 }
 
+/** Fork: the radio play episodes SABnzbd works on now, over all series - for the requests page */
+export async function radioDownloads() {
+  const out = [];
+  for (const s of (await libraryIndex()).values()) {
+    if (seriesKindOf(s) !== 'radio') continue;
+    const name = s.dir[s.dir.length - 1] || s.name;
+    for (const x of await sabEpisodes(name, await ownedEpisodes(s.dir)).catch(() => [])) out.push({ ...x, key: s.key, series: name });
+  }
+  return out;
+}
+
 /** Every series in the library with its books in part order, how it is followed and what it lacks. */
 export async function librarySeries(user) {
   const series = await libraryIndex();
@@ -67,7 +78,8 @@ export async function librarySeries(user) {
       const check = lastRadioCheck(s.key) || f?.lastCheck || null;
       const missing = (check?.missing || []).filter((m) => m.state !== 'grabbed' || f);
       const owned = await ownedEpisodes(s.dir);
-      return { ...base, followName: f ? s.name : '', newCount: missing.length, missing, checkedAt: check?.checkedAt || null, gaps: gapsOf(owned), publisher: publisherView(s.key, owned) };
+      return { ...base, followName: f ? s.name : '', newCount: missing.length, missing, checkedAt: check?.checkedAt || null, gaps: gapsOf(owned), publisher: publisherView(s.key, owned),
+        sab: await sabEpisodes(s.dir[s.dir.length - 1] || s.name, owned).catch(() => []) };
     }
     const f = follows.find((x) => x.kind === 'series' && (x.libraryKey === s.key || seriesKey(x.name) === s.key));
     // the parts not in the library yet, in part order like the series page on Audible

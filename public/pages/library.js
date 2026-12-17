@@ -67,6 +67,7 @@ function missingEpisodes(s) {
   for (const e of pub.newer || []) add(e.n, { state: missing });
   for (const e of pub.coming || []) add(e.n, { state: 'coming', date: e.date });
   for (const m of s.missing || []) add(m.n, { state: m.state === 'found' ? 'found' : 'loading', title: m.title });
+  for (const x of s.sab || []) add(x.n, x); // what SABnzbd says now wins over the last search
   for (const g of out.values()) g.title = listed.get(g.n)?.title || g.title || '';
   return [...out.values()];
 }
@@ -90,9 +91,11 @@ async function pickRelease(s, g, reload) {
 }
 
 /** One library series: its books in part order with the part on the cover, and the way to the missing ones */
-export async function pageLibrarySeries(key) {
+let poll = null;
+export async function pageLibrarySeries(key, { quiet = false } = {}) {
+  clearTimeout(poll);
   const v = view();
-  v.innerHTML = `<div class="grid">${'<div class="skel skel-card"></div>'.repeat(8)}</div>`;
+  if (!quiet) v.innerHTML = `<div class="grid">${'<div class="skel skel-card"></div>'.repeat(8)}</div>`;
   let s;
   try { s = (cache || await load()).find((x) => x.key === key) || (await load()).find((x) => x.key === key); } catch (e) { v.innerHTML = empty(icon.warn, errText(e)); return; }
   if (!s) { location.hash = '#/lists'; return; }
@@ -115,10 +118,10 @@ export async function pageLibrarySeries(key) {
       <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}</div>
       <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`;
   // an admin opens a missing episode to pick its release by hand (one in SABnzbd already is not offered)
-  const pickable = (g) => isAdmin() && g.state !== 'loading';
+  const pickable = (g) => isAdmin() && !['loading', 'processing'].includes(g.state);
   const ghostCard = (g) => `<${pickable(g) ? `a href="#" data-ep="${esc(g.n)}"` : 'div'} class="card ep-ghost" title="${esc(g.title || t('library.episode', { n: g.n }))}">
-      <div class="cover-box">${s.books[0] ? `<img class="cover" src="${esc(cover(s.books[0].id))}" alt="" loading="lazy">` : '<div class="cover"></div>'}<span class="seq-badge">#${esc(g.n)}</span><span class="badge b-ep-${g.state}">${esc(t('library.ep.' + g.state))}</span></div>
-      <div class="card-meta"><div class="t">${esc(g.title || t('library.episode', { n: g.n }))}</div><div class="a">${esc(g.date ? t('library.publisherDate', { d: date(g.date) }) : t('library.ep.' + g.state + 'Hint'))}</div></div></${pickable(g) ? 'a' : 'div'}>`;
+      <div class="cover-box">${s.books[0] ? `<img class="cover" src="${esc(cover(s.books[0].id))}" alt="" loading="lazy">` : '<div class="cover"></div>'}<span class="seq-badge">#${esc(g.n)}</span><span class="badge b-ep-${g.state}">${esc(t('library.ep.' + g.state))}${g.state === 'loading' ? ` ${Math.round(g.progress)} %` : ''}</span>${g.state === 'loading' ? `<span class="ep-progress" style="--p:${Number(g.progress) || 0}%"></span>` : ''}</div>
+      <div class="card-meta"><div class="t">${esc(g.title || t('library.episode', { n: g.n }))}</div><div class="a">${esc(g.date ? t('library.publisherDate', { d: date(g.date) }) : (g.state === 'loading' && g.timeleft ? t('library.ep.timeleft', { t: g.timeleft }) : t('library.ep.' + g.state + 'Hint')))}</div></div></${pickable(g) ? 'a' : 'div'}>`;
   // owned and missing episodes in one row of numbers; books without a number at the end
   const grid = [...s.books.map((b) => [b.seq, bookCard(b)]), ...ghosts.map((g) => [g.n, ghostCard(g)])]
     .sort((a, b) => (a[0] === null ? Infinity : Number(a[0])) - (b[0] === null ? Infinity : Number(b[0]))).map((x) => x[1]).join('');
@@ -146,6 +149,11 @@ export async function pageLibrarySeries(key) {
   v.querySelector('[data-search]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try { await api('/api/me/library/radio', { method: 'POST', body: JSON.stringify({ key, grab: !!s.followName }) }); await reload(); } catch (err) { toast(errText(err), 'err'); }
   }));
+  // while SABnzbd works on an episode, the page follows it every 5 s (no skeleton in between)
+  if (ghosts.some((g) => g.state === 'loading' || g.state === 'processing')) {
+    const here = location.hash;
+    poll = setTimeout(() => { if (location.hash === here) { cache = null; pageLibrarySeries(key, { quiet: true }); } }, 5000);
+  }
   v.querySelectorAll('[data-ep]').forEach((a) => a.addEventListener('click', (e) => {
     e.preventDefault();
     const g = ghosts.find((x) => x.n === a.dataset.ep);

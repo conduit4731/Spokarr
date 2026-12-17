@@ -595,3 +595,10 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 .radio-tools summary { cursor: pointer; font-weight: 700; }
 .radio-tools[open] summary { margin-bottom: 10px; }
 .ep-ghost[href]:hover .cover { filter: grayscale(.6) brightness(.6); }
+.b-ep-processing { --dot: #a78bfa; }
+.b-ep-failed { --dot: var(--red); }
+.ep-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.12); }
+.ep-progress::after { content: ""; display: block; height: 100%; width: var(--p); background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .4s; }
+.radio-dl li { position: relative; padding-bottom: 10px; }
+.radio-dl .badge { position: static; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 8px; font-size: 12px; background: rgba(13,18,32,.72); border: 1px solid rgba(255,255,255,.1); }
+.radio-dl .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--dim)); }

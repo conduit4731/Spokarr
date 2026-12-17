@@ -96,3 +96,24 @@ test('one episode by hand: only its releases, the automatic pick marked, the pic
   assert.equal(add.cat, 'audiobooks');
   assert.equal(await grabEpisode('unbekannt'), null);
 });
+
+test('SABnzbd state of the episodes: loading with percent, importing, failed; owned and old ones out', async () => {
+  const { sabEpisodes } = await import('../src/radioplay.mjs');
+  const now = Date.now() / 1000;
+  globalThis.fetch = async (u) => {
+    const mode = new URL(u).searchParams.get('mode');
+    if (mode === 'queue') return Response.json({ queue: { slots: [{ filename: 'Tony Ballard - Folge 50 Der Hexer', percentage: '42', timeleft: '0:03:10' }] } });
+    return Response.json({ history: { slots: [
+      { name: 'Tony Ballard - Folge 51 A', status: 'Extracting' },
+      { name: 'Tony Ballard - Folge 52 B', status: 'Failed' },
+      { name: 'Tony Ballard - Folge 53 C', status: 'Completed', completed: now - 60 },
+      { name: 'Tony Ballard - Folge 54 D', status: 'Completed', completed: now - 7200 },
+      { name: 'Tony Ballard - Folge 49 E', status: 'Completed', completed: now - 60 },
+    ] } });
+  };
+  const got = await sabEpisodes('Tony Ballard', new Set(['49']));
+  assert.deepEqual(got.sort((a, b) => a.n - b.n), [
+    { n: '50', title: 'Der Hexer', state: 'loading', progress: 42, timeleft: '0:03:10' },
+    { n: '51', title: 'A', state: 'processing' }, { n: '52', title: 'B', state: 'failed' }, { n: '53', title: 'C', state: 'processing' },
+  ]);
+});

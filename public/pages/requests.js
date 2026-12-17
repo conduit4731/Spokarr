@@ -40,9 +40,10 @@ export async function pageRequests(quiet = false, poll = false) {
   const manager = can('manageRequests');
   if (!manager && filter === 'mine') filter = 'all';
   if (!quiet) v.innerHTML = `<h1 class="page-title">${esc(t('req.title'))}</h1><div class="req-list">${'<div class="skel" style="height:120px"></div>'.repeat(3)}</div>`;
-  let list;
+  let list, radio;
   try {
-    list = await api('/api/requests');
+    // fork: radio play episodes are no requests, but what SABnzbd loads of them shows here too
+    [list, radio] = await Promise.all([api('/api/requests'), manager ? api('/api/radio/downloads').catch(() => []) : []]);
   } catch (e) {
     // a background refresh that fails (Spokarr restarting, a network blip) keeps the page and tries again;
     // before, the first failure ended the updates for good. Signed out (401): the login page takes over.
@@ -59,13 +60,20 @@ export async function pageRequests(quiet = false, poll = false) {
     <div class="page-head"><h1 class="page-title">${esc(t('req.title'))}</h1>${can('request') ? `<button class="btn btn-ghost" id="manualBtn">${icon.plus}${esc(t('manual.open'))}</button>` : ''}</div>
     <div class="chips">${keys.map((k) => `<button class="chip ${k === filter ? 'on' : ''}" data-filter="${k}">${esc(t('req.filter.' + k))}<span>${count(k)}</span></button>`).join('')}</div>
     ${shown.length ? `<div class="sortbar"><label class="field"><span>${esc(t('discover.sort'))}</span><select data-order>${['new', 'old', 'title', 'status'].map((k) => `<option value="${k}" ${k === order ? 'selected' : ''}>${esc(t('req.order.' + k))}</option>`).join('')}</select></label></div>` : ''}
+    ${radioSection(radio)}
     ${shown.length ? `<div class="req-list">${shown.map((r) => item(r, manager)).join('')}</div>` : empty(icon.book, t('req.empty'))}`;
   if (!poll || (!running.length && html !== drawn)) draw(v, html);
-  if (list.some((r) => ['downloading', 'processing'].includes(r.status))) {
+  if (list.some((r) => ['downloading', 'processing'].includes(r.status)) || radio.some((x) => x.state !== 'failed')) {
     clearTimeout(timer); // a render that started while this one waited for the list
     timer = setTimeout(() => location.hash === '#/requests' && pageRequests(true, true), 5000);
   }
 }
+
+// fork: the radio play episodes in SABnzbd, each with its state and how far it is
+const radioSection = (list) => (list.length ? `<section class="panel lists-card radio-dl"><h2>${esc(t('req.radio'))}<span class="row-count">${list.length}</span></h2><ul class="open-list">${list.map((x) => `
+  <li><a href="#/library-series?key=${encodeURIComponent(x.key)}"><b>${esc(x.series)}</b> · ${esc(t('library.episode', { n: x.n }))}${x.title ? ' · ' + esc(x.title) : ''}</a>
+    <span class="badge b-ep-${x.state}">${esc(t('library.ep.' + x.state))}${x.state === 'loading' ? ` ${Math.round(x.progress)} %` : ''}${x.state === 'loading' && x.timeleft ? ` · ${esc(t('library.ep.timeleft', { t: x.timeleft }))}` : ''}</span>
+    ${x.state === 'loading' ? `<span class="ep-progress" style="--p:${Number(x.progress) || 0}%"></span>` : ''}</li>`).join('')}</ul></section>` : '');
 
 // a click that waits for Spokarr: no redraw until it is done, then the last one to finish draws the page again
 async function act(sel, fn) {

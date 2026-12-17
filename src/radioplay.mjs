@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { sab } from './sab.mjs';
 import { DATA_DIR, LIBRARY_DIR, state } from './store.mjs';
-import { fetchJson, log, trimUrl } from './util.mjs';
+import { cached, fetchJson, log, trimUrl } from './util.mjs';
 import { lastCatalog } from './publisher.mjs';
 
 export const RADIO_CATEGORY = 'audiobooks';
@@ -110,6 +110,31 @@ async function inSab(series) {
   ]);
   const names = [...(q.queue?.slots || []).map((s) => s.filename), ...(h.history?.slots || []).filter((s) => s.status !== 'Failed').map((s) => s.name)];
   return new Set(names.map((x) => parseEpisode(series, x || '')?.n).filter(Boolean));
+}
+
+/**
+ * What SABnzbd does with the series' episodes right now: loading (with percent and time left), being
+ * unpacked or filed, or failed. Queue and history are read once for all series (5 s cache).
+ */
+export async function sabEpisodes(series, owned) {
+  const { queue, history } = await cached('radio:sab', 5e3, async () => {
+    const [q, h] = await Promise.all([sab({ mode: 'queue', cat: RADIO_CATEGORY, limit: 500 }), sab({ mode: 'history', cat: RADIO_CATEGORY, limit: 100 })]);
+    return { queue: q.queue?.slots || [], history: h.history?.slots || [] };
+  });
+  const out = new Map();
+  for (const x of history) {
+    const { n, title } = parseEpisode(series, x.name || '') || {};
+    if (!n || has(owned, n) || out.has(n)) continue;
+    // done but not in the folder yet: the import script is still at it - for an hour, then it is something else
+    if (x.status === 'Completed' && Date.now() / 1000 - Number(x.completed || 0) > 3600) continue;
+    out.set(n, { n, title, state: x.status === 'Failed' ? 'failed' : 'processing' });
+  }
+  for (const x of queue) {
+    const { n, title } = parseEpisode(series, x.filename || '') || {};
+    if (!n || has(owned, n)) continue;
+    out.set(n, { n, title, state: 'loading', progress: Number(x.percentage) || 0, timeleft: x.timeleft || '' });
+  }
+  return [...out.values()];
 }
 
 const results = new Map(); // series key -> the last search, also of series nobody follows
