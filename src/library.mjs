@@ -73,7 +73,7 @@ export async function librarySeries(user) {
   return Promise.all([...series.values()].map(async (s) => {
     s.books.sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.title.localeCompare(b.title));
     const kind = seriesKindOf(s);
-    const base = { key: s.key, name: s.name, books: s.books, kind, autoKind: autoKind(s), dir: s.dir };
+    const base = { key: s.key, name: s.name, books: s.books, kind, autoKind: autoKind(s), dir: s.dir, link: state.settings.general.seriesLinks?.[s.key] || '' };
     if (kind === 'radio') {
       const f = follows.find((x) => x.kind === 'radio' && x.libraryKey === s.key);
       const check = lastRadioCheck(s.key) || f?.lastCheck || null;

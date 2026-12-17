@@ -100,7 +100,7 @@ export async function pageLibrarySeries(key, { quiet = false } = {}) {
   try { s = (cache || await load()).find((x) => x.key === key) || (await load()).find((x) => x.key === key); } catch (e) { v.innerHTML = empty(icon.warn, errText(e)); return; }
   if (!s) { location.hash = '#/lists'; return; }
   const radio = s.kind === 'radio';
-  const audible = s.followName || s.name;
+  const audible = s.followName || s.link || s.name;
   const reload = async () => { cache = null; await pageLibrarySeries(key); };
   // radio play or audiobook: guessed from the folders, set here by hand
   const kindSwitch = isAdmin() ? `<div class="kind-switch"><span class="muted">${esc(t('library.kind'))}</span><div class="tabs" role="group" aria-label="${esc(t('library.kind'))}">${['book', 'radio'].map((k) => `<a href="#" data-kind="${k}" class="${s.kind === k ? 'on' : ''}">${esc(t('library.kindAs.' + k))}</a>`).join('')}</div><small class="muted">${esc(t('library.kindHint'))}</small></div>` : '';

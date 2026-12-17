@@ -22,8 +22,8 @@ import { createInvite, deleteInvite, inviteInfo, publicInvite, redeemInvite } fr
 import { availableUpdate, checkUpdateNow, latestRelease, startUpdateCheck } from './src/update.mjs';
 import { testNzbget } from './src/nzbget.mjs';
 import { librarySeries } from './src/library.mjs';
-import { followLibrarySeries, setSeriesKind, waitForTranslation } from './src/watch.mjs';
-import { libraryIndex, libraryItemInfo, placeItem, radioDownloads } from './src/library.mjs';
+import { followLibrarySeries, linkSeries, setSeriesKind, waitForTranslation } from './src/watch.mjs';
+import { libraryIndex, libraryItemInfo, placeItem, radioDownloads, seriesKindOf } from './src/library.mjs';
 import { checkRadioSeries, episodeReleases, grabEpisode } from './src/radioplay.mjs';
 import { publisherOf, refreshCatalog } from './src/publisher.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
@@ -372,6 +372,14 @@ route('POST', '/api/me/library/radio', ADMIN, async ({ body }) => {
   return checkRadioSeries(s, { grab: body.grab === true });
 });
 route('GET', '/api/radio/downloads', MANAGER, () => radioDownloads());
+// fork: the audiobook series of the library, to link one to an Audible series by hand
+route('GET', '/api/library/series', ADMIN, async () => [...(await libraryIndex()).values()].filter((s) => seriesKindOf(s) !== 'radio')
+  .map((s) => ({ key: s.key, name: s.name, link: state.settings.general.seriesLinks?.[s.key] || '' })).sort((a, b) => a.name.localeCompare(b.name, 'de')));
+route('PUT', '/api/library/link', ADMIN, async ({ body }) => {
+  const key = String(body.key || '');
+  if (!(await libraryIndex()).has(key)) throw new UserError('not_found', {}, 404);
+  return linkSeries(key, body.audible);
+});
 // fork: a library book into a series with its part number, or out of it as a standalone book
 route('GET', /^\/api\/library\/item\/([\w-]+)$/, ADMIN, ({ m }) => libraryItemInfo(m[1]));
 route('PUT', /^\/api\/library\/item\/([\w-]+)\/series$/, ADMIN, ({ m, body }) => placeItem(m[1], body.name, body.seq));

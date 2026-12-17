@@ -50,3 +50,14 @@ test('standalone into the series folder as NN - Title, and back out; ABS gets th
   items[1].path = '/abs/Timothy Zahn/Drohendes Unheil';
   await assert.rejects(placeItem('b', 'Thrawn - Der Aufstieg', '3'), /target_exists/);
 });
+
+test('a library series linked to an Audible series by hand: follows look again under that name', async () => {
+  const { linkSeries } = await import('../src/watch.mjs');
+  state.follows.push({ id: 'f9', userId: 'o', kind: 'series', name: 'Thrawn - Der Aufstieg', libraryKey: 'thrawn der aufstieg', seen: ['X'], found: [], after: 3 });
+  await linkSeries('thrawn der aufstieg', 'Thrawn Ascendancy');
+  assert.equal(state.settings.general.seriesLinks['thrawn der aufstieg'], 'Thrawn Ascendancy');
+  const f = state.follows.find((x) => x.id === 'f9');
+  assert.deepEqual([f.name, f.seen, f.after], ['Thrawn Ascendancy', [], 0]);
+  await linkSeries('thrawn der aufstieg', '');
+  assert.equal(state.settings.general.seriesLinks['thrawn der aufstieg'], undefined);
+});

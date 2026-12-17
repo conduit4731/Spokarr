@@ -102,6 +102,30 @@ export async function pageList(kind, name, sort = '') {
     location.hash = `${back}&sort=${encodeURIComponent(e.target.value)}`;
   });
   if (followable) followBox(v.querySelector('[data-follow]'), kind, name);
+  if (isSeries) linkBox(v, name, here); // admins only: for others the list is refused and nothing shows
+}
+
+// fork: "I have this series already, under another name" - links it to a series of the library
+async function linkBox(v, name, here) {
+  let list;
+  try { list = await api('/api/library/series'); } catch { return; }
+  if (leftPage(here) || !v.querySelector('.sortbar')) return;
+  const cur = list.find((s) => same(s.link, name));
+  const box = document.createElement('form');
+  box.className = 'sortbar link-box';
+  box.innerHTML = `<label class="field"><span>${esc(t('link.label'))}</span><select name="key"><option value="">${esc(t('link.none'))}</option>${list.map((s) => `<option value="${esc(s.key)}" ${s === cur ? 'selected' : ''}>${esc(s.name)}${s.link && s !== cur ? ' (' + esc(s.link) + ')' : ''}</option>`).join('')}</select></label><button class="btn btn-ghost">${esc(t('link.save'))}</button>`;
+  v.querySelector('.sortbar')?.after(box);
+  box.addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy(box.querySelector('button'), async () => {
+      try {
+        const key = box.key.value;
+        if (key) await api('/api/library/link', { method: 'PUT', body: JSON.stringify({ key, audible: name }) });
+        else if (cur) await api('/api/library/link', { method: 'PUT', body: JSON.stringify({ key: cur.key, audible: '' }) });
+        toast(key ? t('link.done', { name: list.find((s) => s.key === key).name }) : t('link.removed'), 'ok');
+      } catch (err) { toast(errText(err), 'err'); }
+    });
+  });
 }
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();

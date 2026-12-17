@@ -485,6 +485,9 @@ function libraryIndex(items, withAuthors = false) {
 // Audible's name and numbering for a library series, read from the highest owned part with an ASIN:
 // Audiobookshelf's "Dune" is Audible's "Der Wüstenplanet", and a search by the library's name finds nothing.
 async function audibleSeries(s) {
+  // linked by hand (Audible's series page): that name, whatever the library calls the series
+  const linked = state.settings.general.seriesLinks?.[s.key];
+  if (linked) return { name: linked, after: null };
   const b = s.asin ? await getBook(s.asin).catch(() => null) : null;
   const list = b?.series || [];
   const hit = list.find((x) => seriesKey(x.title) === seriesKey(s.name)) || list.find((x) => Number(x.seq) === s.asinSeq) || list[0];
@@ -495,6 +498,26 @@ async function audibleSeries(s) {
 
 const offsetOf = (s, target) => (s.max !== null && Number.isFinite(target.after) ? Math.round((s.max - target.after) * 100) / 100 : 0);
 const libraryFollowOf = (user, key) => state.follows.find((f) => f.userId === user.id && f.kind === 'series' && (f.libraryKey === key || seriesKey(f.name) === key));
+
+/**
+ * Fork: links a library series to an Audible series by hand ('' = undo), when the names differ too much
+ * ("Thrawn - Der Aufstieg" is "Thrawn Ascendancy" on Audible). Follows of the series look again under
+ * that name; every part the library lacks counts as missing.
+ */
+export async function linkSeries(key, audible) {
+  const g = state.settings.general;
+  audible = String(audible || '').trim().slice(0, 200);
+  g.seriesLinks = { ...(g.seriesLinks || {}) };
+  if (audible) g.seriesLinks[key] = audible; else delete g.seriesLinks[key];
+  if (audible) {
+    for (const f of state.follows) {
+      if (f.kind !== 'series' || !(f.libraryKey === key || seriesKey(f.name) === key)) continue;
+      Object.assign(f, { name: audible, libraryKey: key, seen: [], found: [], after: 0, libraryOffset: 0, checkedAt: new Date(0).toISOString() });
+    }
+  }
+  await Promise.all([save.settings(), save.follows()]);
+  return { key, audible };
+}
 
 /**
  * Fork: radio play or audiobook, set by hand for one library series ('' = guess again). Follows of the
