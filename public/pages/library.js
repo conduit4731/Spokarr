@@ -9,13 +9,12 @@ let cache = null; // the list of one visit: the series page reads it again witho
 const load = async () => (cache = await api('/api/me/library'));
 
 /** A series as a stack of its first covers, its name and how many books - like Audiobookshelf's shelf.
- * The tick in the corner follows the series (its new parts then show up on Discover and below it). */
+ * Following happens on the series page. */
 export const seriesCard = (s) => `<div class="series-card${s.followName ? ' followed' : ''}" data-key="${esc(s.key)}">
   <a href="#/library-series?key=${encodeURIComponent(s.key)}" title="${esc(s.name)}">
   <div class="series-stack">${s.books.slice(0, 4).map((b, i) => `<img src="${esc(cover(b.id))}" alt="" loading="lazy" style="--i:${i}">`).join('')}
     <span class="series-count">${s.books.length}</span>${s.kind === 'radio' ? `<span class="series-kind">${esc(t('library.kind.radio'))}</span>` : ''}${s.followName && s.newCount ? `<span class="series-new">${esc(t('library.new', { n: s.newCount }))}</span>` : ''}</div>
   <div class="card-meta"><div class="t">${esc(s.name)}</div><div class="a">${esc(s.books[0]?.author || '')}</div></div></a>
-  <label class="series-tick" title="${esc(t(s.followName ? 'follow.unfollow' : 'follow.follow'))}"><input type="checkbox" data-follow ${s.followName ? 'checked' : ''} aria-label="${esc(t('follow.follow'))}: ${esc(s.name)}"><span>${icon.check}</span></label>
 </div>`;
 
 const SORTS = {
@@ -27,7 +26,7 @@ const SORTS = {
 const SHOW = { all: () => true, followed: (s) => !!s.followName, unfollowed: (s) => !s.followName };
 const select = (name, keys, current) => `<label class="field"><span>${esc(t('library.' + name))}</span><select data-${name}>${keys.map((k) => `<option value="${k}" ${k === current ? 'selected' : ''}>${esc(t(`library.${name}.${k}`))}</option>`).join('')}</select></label>`;
 
-/** Lists → Library: the series with a follow tick each, filter, sort and show on the right */
+/** Lists → Library: the series, filter, sort and show on the right */
 export async function libraryTab(v, head, extra = () => '') {
   let list;
   try { list = await load(); } catch (e) { v.innerHTML = head + empty(icon.warn, errText(e)); return; }
@@ -51,21 +50,6 @@ export async function libraryTab(v, head, extra = () => '') {
   v.querySelector('[data-filter]').addEventListener('input', (e) => { opts.q = e.target.value.trim(); draw(); });
   v.querySelector('[data-sort]').addEventListener('change', (e) => { opts.sort = e.target.value; keep(); draw(); });
   v.querySelector('[data-show]').addEventListener('change', (e) => { opts.show = e.target.value; keep(); draw(); });
-  grid.addEventListener('change', async (e) => {
-    const box = e.target.closest('[data-follow]');
-    if (!box) return;
-    const card = box.closest('.series-card');
-    const s = list.find((x) => x.key === card.dataset.key);
-    box.disabled = true;
-    try {
-      const r = await api('/api/me/library/follow', { method: 'PUT', body: JSON.stringify({ key: s.key, on: box.checked }) });
-      s.followName = r.following ? r.name : '';
-      if (!r.following) s.newCount = 0;
-      card.classList.toggle('followed', r.following);
-      toast(t(r.following ? 'follow.done' : 'library.unfollowed', { name: s.name }), 'ok');
-    } catch (err) { box.checked = !box.checked; toast(errText(err), 'err'); }
-    box.disabled = false;
-  });
   draw();
 }
 
@@ -93,13 +77,13 @@ export async function pageLibrarySeries(key) {
       ${s.missing?.length ? `<ul class="open-list">${s.missing.map((m) => `<li><span>${icon[STATE_ICON[m.state]] || ''}<b>${esc(t('library.episode', { n: m.n }))}</b> · ${esc(m.title)}</span><small class="muted">${esc(t('library.state.' + m.state))}</small></li>`).join('')}</ul>`
         : `<p class="muted">${esc(s.checkedAt ? t('library.nothingFound') : t('library.notSearched'))}</p>`}
       ${s.checkedAt ? `<p class="muted"><small>${esc(t('library.checkedAt', { d: date(s.checkedAt) }))}</small></p>` : ''}
-      ${isAdmin() ? `<label class="toggle"><input type="checkbox" data-follow-radio ${s.followName ? 'checked' : ''}><span class="switch"></span><span><b>${esc(t('library.followRadio'))}</b><small>${esc(t('library.followRadioHint'))}</small></span></label>
-        <div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button></div>` : ''}
+      ${isAdmin() ? `<div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button></div>` : ''}
     </section>` : '';
   v.innerHTML = `<p><a class="muted" href="#/lists">← ${esc(t('lists.tab.library'))}</a></p>
     <div class="page-head"><h1 class="page-title">${esc(s.name)}</h1>
       ${radio ? '' : `<a class="btn btn-sm btn-primary" href="#/list?kind=series&name=${encodeURIComponent(audible)}">${icon.search}${esc(t('library.allParts'))}</a>`}</div>
     ${kindSwitch}
+    ${!radio || isAdmin() ? `<label class="toggle"><input type="checkbox" data-follow-series ${s.followName ? 'checked' : ''}><span class="switch"></span><span><b>${esc(t(radio ? 'library.followRadio' : 'library.followBook'))}</b><small>${esc(t(radio ? 'library.followRadioHint' : 'library.followBookHint'))}</small></span></label>` : ''}
     <p class="muted">${esc(t(radio ? 'library.episodesOwned' : 'library.books', { n: s.books.length }))}${s.followName ? ' · ' + esc(t('follow.following')) : ''}${!radio && s.newCount ? ' · ' + esc(t('library.new', { n: s.newCount })) : ''}</p>
     ${radioPart}
     <div class="grid">${s.books.map((b) => `<a class="card" href="${b.asin && /^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : radio ? '#/library-series?key=' + encodeURIComponent(key) : '#/list?kind=series&name=' + encodeURIComponent(audible)}" title="${esc(b.title)}">
@@ -121,7 +105,7 @@ export async function pageLibrarySeries(key) {
   v.querySelector('[data-search]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try { await api('/api/me/library/radio', { method: 'POST', body: JSON.stringify({ key, grab: !!s.followName }) }); await reload(); } catch (err) { toast(errText(err), 'err'); }
   }));
-  v.querySelector('[data-follow-radio]')?.addEventListener('change', async (e) => {
+  v.querySelector('[data-follow-series]')?.addEventListener('change', async (e) => {
     const box = e.currentTarget, on = box.checked;
     box.disabled = true;
     try {
