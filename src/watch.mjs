@@ -2,7 +2,7 @@
 // Both run as small background jobs on the JSON storage; new books are shown on Discover and, when the
 // person wants it, requested automatically through their normal approval.
 import { absEnabled, absItems } from './abs.mjs';
-import { contentLanguage, listBy, searchAudible } from './audible.mjs';
+import { contentLanguage, getBook, listBy, searchAudible } from './audible.mjs';
 import { matchScore } from './chaptarr.mjs';
 import { notify as sendNotification } from './notify.mjs';
 import { autoRequest } from './requests.mjs';
@@ -424,26 +424,42 @@ export async function syncLibraryFollows({ force = false } = {}) {
     for (const s of i.series || []) {
       const key = seriesKey(s.name);
       if ((i.authors || []).some((a) => seriesKey(a) === key)) radioPlay.add(key);
-      const cur = series.get(key) || { name: s.name, max: null };
+      const cur = series.get(key) || { name: s.name, max: null, asin: '', asinSeq: null };
       if (s.seq !== null && !(cur.max >= s.seq)) cur.max = s.seq;
+      if (i.asin && !(cur.asinSeq >= (s.seq ?? -1))) { cur.asin = i.asin; cur.asinSeq = s.seq ?? -1; }
       series.set(key, cur);
     }
     if (g.libraryFollowAuthors) for (const a of i.authors || []) if (!authors.has(norm(a))) authors.set(norm(a), a);
   }
+  // Audible's name and numbering for a library series, read from the highest owned part with an ASIN:
+  // Audiobookshelf's "Dune" is Audible's "Der Wüstenplanet", and a search by the library's name finds nothing.
+  const audibleSeries = async (s) => {
+    if (!s.asin) return { name: s.name, after: s.max };
+    const b = await getBook(s.asin).catch(() => null);
+    const list = b?.series || [];
+    const hit = list.find((x) => seriesKey(x.title) === seriesKey(s.name)) || list.find((x) => Number(x.seq) === s.asinSeq) || list[0];
+    if (!hit) return { name: s.name, after: s.max };
+    const seq = parseFloat(String(hit.seq).replace(',', '.'));
+    return { name: hit.title, after: Number.isFinite(seq) ? seq : s.max };
+  };
   const followed = (kind, name) => state.follows.some((f) => f.userId === owner.id && f.kind === kind && (kind === 'series' ? seriesKey(f.name) === seriesKey(name) : norm(f.name) === norm(name)));
   const todo = [
     ...[...series].filter(([key]) => !excluded.has(key) && !radioPlay.has(key) && !dropped.has('series:' + key))
-      .map(([, s]) => ({ kind: 'series', name: s.name, after: s.max })),
+      .map(([key, s]) => ({ kind: 'series', name: s.name, after: s.max, lib: s, libKey: key })),
     ...[...authors.values()].filter((a) => !excluded.has(seriesKey(a)) && !radioPlay.has(seriesKey(a)) && !dropped.has('author:' + seriesKey(a)))
       .map((a) => ({ kind: 'author', name: a, after: null })),
-  ].filter((x) => !followed(x.kind, x.name));
+  ].filter((x) => !followed(x.kind, x.name) && !(x.libKey && state.follows.some((f) => f.userId === owner.id && f.libraryKey === x.libKey)));
   let added = 0;
   for (const x of todo.slice(0, LIBRARY_PER_RUN)) {
     try {
-      await follow(owner, { ...x, auto: !!g.libraryFollowAuto, fromLibrary: true });
+      const target = x.lib ? await audibleSeries(x.lib) : x;
+      if (followed(x.kind, target.name)) continue;
+      const f = await follow(owner, { kind: x.kind, name: target.name, after: target.after, auto: !!g.libraryFollowAuto, fromLibrary: true });
+      if (x.libKey) { const stored = state.follows.find((y) => y.id === f.id); if (stored) stored.libraryKey = x.libKey; }
       added++;
     } catch (e) { log(`Following ${x.name} from the library failed:`, e.message); }
   }
+  if (added) await save.follows();
   // all done: wait a day; more to do: the next run (10 min) carries on
   if (todo.length <= LIBRARY_PER_RUN) librarySyncedAt = Date.now();
   if (added) log(`Library: now following ${added} more (${Math.max(0, todo.length - added)} to go)`);

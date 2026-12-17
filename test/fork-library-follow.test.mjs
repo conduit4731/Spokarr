@@ -25,11 +25,15 @@ const CATALOG = [
   product('B0HH46', 'Praetorian of Dorn', { series: 'The Horus Heresy', seq: 46, release: '2099-01-01' }),
   product('B0DDF1', 'Die drei ??? 230', { series: 'Die drei ???', seq: 230, author: 'Die drei ???' }),
   product('B0TJ01', 'Another reading', { narrator: 'Tom Jacobs', author: 'Someone' }),
+  product('B0DUNE4', 'Der Gottkaiser des Wüstenplaneten', { series: 'Der Wüstenplanet', seq: 4, author: 'Frank Herbert' }),
+  product('B0DUNE5', 'Die Ketzer des Wüstenplaneten', { series: 'Der Wüstenplanet', seq: 5, author: 'Frank Herbert' }),
 ];
 let abs = [];
 globalThis.fetch = async (u) => {
   const url = new URL(u);
   if (url.host === 'abs.test') return Response.json({ results: abs });
+  const one = url.pathname.match(/\/catalog\/products\/([^/]+)$/);
+  if (one) { const p = CATALOG.find((x) => x.asin === one[1]); return p ? Response.json({ product: p }) : new Response('{}', { status: 404 }); }
   const kw = (url.searchParams.get('keywords') || '').toLowerCase();
   const narrator = url.searchParams.get('narrator');
   const author = url.searchParams.get('author');
@@ -109,4 +113,19 @@ test('a book counts as owned when the library has its series part by the same au
   assert.equal(status(book('3'))?.state, 'available');
   assert.equal(status(book('4')), null);
   assert.equal(status(book('3', 'Other Saga')), null);
+});
+
+test("a library series is followed under Audible's name and numbering, read from an owned book's ASIN", async () => {
+  abs = [item('dune4', 'Der Gottkaiser des Wüstenplaneten', 'Frank Herbert', 'Dune #4')];
+  abs[0].media.metadata.asin = 'B0DUNE4';
+  state.settings.general.libraryFollowAuthors = false;
+  uncache('');
+  await (await import('../src/abs.mjs')).absItems({ fresh: true });
+  await syncLibraryFollows({ force: true });
+  const f = state.follows.find((x) => x.libraryKey === 'dune');
+  assert.equal(f?.name, 'Der Wüstenplanet');
+  assert.equal(f.after, 4);
+  uncache('list:');
+  await runWatchJobs();
+  assert.deepEqual(state.follows.find((x) => x.id === f.id).found.map((b) => b.asin), ['B0DUNE5']);
 });
