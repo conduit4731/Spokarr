@@ -117,7 +117,14 @@ const results = new Map(); // series key -> the last search, also of series nobo
  * Looks for the episodes the library lacks; `grab` sends them to SABnzbd. `budget` limits downloads.
  * Returns { checkedAt, missing: [{ n, title, state: 'grabbed' | 'loading' | 'found' }] }.
  */
-export async function checkRadioSeries({ key: k, name, dir }, { grab = false, budget = PER_RUN } = {}) {
+const running = new Map(); // series key -> the search in flight: two at once would grab the same episodes twice
+export function checkRadioSeries(s, opts = {}) {
+  if (running.has(s.key)) return running.get(s.key);
+  const p = searchRadioSeries(s, opts).finally(() => running.delete(s.key));
+  running.set(s.key, p);
+  return p;
+}
+async function searchRadioSeries({ key: k, name, dir }, { grab = false, budget = PER_RUN } = {}) {
   const series = dir[dir.length - 1] || name;
   const raw = [];
   // "Outer Space" alone finds mostly music, "Der Sohn des Hades" with the article nothing
@@ -160,19 +167,21 @@ const EVERY = 12 * 3600e3;
 let lastRun = 0;
 /** The followed radio plays, twice a day: missing episodes to SABnzbd */
 export async function runRadioPlays(seriesOf, { force = false } = {}) {
-  const follows = state.follows.filter((f) => f.kind === 'radio');
+  // one search per series, the longest unchecked first: what the budget cut off comes next run
+  const follows = [...new Map(state.follows.filter((f) => f.kind === 'radio').map((f) => [f.libraryKey, f])).values()]
+    .sort((a, b) => String(a.lastCheck?.checkedAt || '').localeCompare(String(b.lastCheck?.checkedAt || '')));
   if (!follows.length || !state.settings.prowlarr?.url || (!force && Date.now() - lastRun < EVERY)) return;
   lastRun = Date.now();
   await clearFailed().catch((e) => log('Radio plays: clearing failed downloads failed:', e.message));
   let budget = PER_RUN;
   for (const f of follows) {
-    if (budget <= 0) { lastRun = 0; break; } // more next run (10 min)
+    if (budget <= 0) break;
     const s = await seriesOf(f.libraryKey);
     if (!s) continue;
     try {
       const r = await checkRadioSeries(s, { grab: true, budget });
       budget -= r.grabbed;
-      f.lastCheck = r;
+      for (const x of state.follows) if (x.kind === 'radio' && x.libraryKey === f.libraryKey) x.lastCheck = r;
     } catch (e) { log(`Radio play ${f.name}:`, e.message); }
   }
 }

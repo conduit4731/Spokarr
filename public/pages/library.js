@@ -93,8 +93,8 @@ export async function pageLibrarySeries(key) {
       ${s.missing?.length ? `<ul class="open-list">${s.missing.map((m) => `<li><span>${icon[STATE_ICON[m.state]] || ''}<b>${esc(t('library.episode', { n: m.n }))}</b> · ${esc(m.title)}</span><small class="muted">${esc(t('library.state.' + m.state))}</small></li>`).join('')}</ul>`
         : `<p class="muted">${esc(s.checkedAt ? t('library.nothingFound') : t('library.notSearched'))}</p>`}
       ${s.checkedAt ? `<p class="muted"><small>${esc(t('library.checkedAt', { d: date(s.checkedAt) }))}</small></p>` : ''}
-      ${isAdmin() ? `<div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button>
-        ${s.followName ? '' : `<button class="btn btn-sm btn-primary" data-follow-radio>${icon.plus}${esc(t('library.followRadio'))}</button>`}</div>` : ''}
+      ${isAdmin() ? `<label class="toggle"><input type="checkbox" data-follow-radio ${s.followName ? 'checked' : ''}><span class="switch"></span><span><b>${esc(t('library.followRadio'))}</b><small>${esc(t('library.followRadioHint'))}</small></span></label>
+        <div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button></div>` : ''}
     </section>` : '';
   v.innerHTML = `<p><a class="muted" href="#/lists">← ${esc(t('lists.tab.library'))}</a></p>
     <div class="page-head"><h1 class="page-title">${esc(s.name)}</h1>
@@ -121,7 +121,13 @@ export async function pageLibrarySeries(key) {
   v.querySelector('[data-search]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try { await api('/api/me/library/radio', { method: 'POST', body: JSON.stringify({ key, grab: !!s.followName }) }); await reload(); } catch (err) { toast(errText(err), 'err'); }
   }));
-  v.querySelector('[data-follow-radio]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    try { await api('/api/me/library/follow', { method: 'PUT', body: JSON.stringify({ key, on: true }) }); toast(t('follow.done', { name: s.name }), 'ok'); await reload(); } catch (err) { toast(errText(err), 'err'); }
-  }));
+  v.querySelector('[data-follow-radio]')?.addEventListener('change', async (e) => {
+    const box = e.currentTarget, on = box.checked;
+    box.disabled = true;
+    try {
+      await api('/api/me/library/follow', { method: 'PUT', body: JSON.stringify({ key, on }) });
+      toast(t(on ? 'follow.done' : 'library.unfollowed', { name: s.name }), 'ok');
+      await reload();
+    } catch (err) { box.checked = !on; box.disabled = false; toast(errText(err), 'err'); }
+  });
 }

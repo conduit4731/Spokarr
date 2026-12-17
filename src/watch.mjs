@@ -506,7 +506,7 @@ export async function setSeriesKind(key, kind, name = '') {
   g.seriesKinds = kinds;
   const lib = (await librarySeriesIndex()).get(key);
   const now = kinds[key]?.kind || (lib ? autoKind(lib) : 'book');
-  state.follows = state.follows.filter((f) => !(f.libraryKey === key && ((now === 'radio' && f.kind === 'series') || (now !== 'radio' && f.kind === 'radio'))));
+  state.follows = state.follows.filter((f) => !((now === 'radio' && f.kind === 'series' && (f.libraryKey === key || seriesKey(f.name) === key)) || (now !== 'radio' && f.kind === 'radio' && f.libraryKey === key)));
   await Promise.all([save.settings(), save.follows()]);
   return { kinds };
 }
@@ -519,9 +519,11 @@ export async function followLibrarySeries(user, key, on) {
     const i = state.follows.findIndex((f) => f.userId === user.id && f.kind === 'radio' && f.libraryKey === key);
     if (!on && i >= 0) state.follows.splice(i, 1);
     if (on && i < 0) {
-      state.follows.push({ id: randomId(4), userId: user.id, kind: 'radio', name: lib.name, libraryKey: key, createdAt: new Date().toISOString() });
+      // radio follows download for everyone: a second admin's tick starts no second search
+      const other = state.follows.find((f) => f.kind === 'radio' && f.libraryKey === key);
+      state.follows.push({ id: randomId(4), userId: user.id, kind: 'radio', name: lib.name, libraryKey: key, createdAt: new Date().toISOString(), lastCheck: other?.lastCheck });
       // the first search right away: grabs what is missing
-      checkRadioSeries(lib, { grab: true }).then((r) => { const f = state.follows.find((x) => x.kind === 'radio' && x.libraryKey === key); if (f) { f.lastCheck = r; save.follows(); } })
+      if (!other) checkRadioSeries(lib, { grab: true }).then((r) => { for (const f of state.follows) if (f.kind === 'radio' && f.libraryKey === key) f.lastCheck = r; save.follows(); })
         .catch((e) => log(`Radio play ${lib.name}:`, e.message));
     }
     await save.follows();
@@ -555,7 +557,7 @@ export async function syncLibraryFollows({ force = false } = {}) {
   for (const s of (await librarySeriesIndex()).values()) if (series.has(s.key)) series.get(s.key).radio = seriesKindOf(s) === 'radio';
   // a series switched to radio play loses its Audible follow
   const before = state.follows.length;
-  state.follows = state.follows.filter((f) => !(f.kind === 'series' && f.libraryKey && series.get(f.libraryKey)?.radio));
+  state.follows = state.follows.filter((f) => !(f.kind === 'series' && series.get(f.libraryKey || seriesKey(f.name))?.radio));
   if (state.follows.length !== before) await save.follows();
   const excluded = new Set((g.libraryFollowExclude || []).map(seriesKey));
   // dropped by hand: by the library's key and by the name it was followed under
