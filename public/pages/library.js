@@ -1,6 +1,6 @@
 // Fork: Lists → Library, the series of the Audiobookshelf library as Audiobookshelf shows them
 import { t } from '../i18n.js';
-import { api, busy, card, date, empty, errText, esc, icon, toast, view } from '../lib.js';
+import { api, busy, card, date, empty, errText, esc, icon, modal, post, releaseRows, spinner, toast, view } from '../lib.js';
 import { isAdmin } from '../session.js';
 
 const cover = (id) => `/api/library/cover/${encodeURIComponent(id)}`;
@@ -61,13 +61,32 @@ function missingEpisodes(s) {
   const pub = s.publisher || {};
   const listed = new Map((pub.episodes || []).map((e) => [String(e.n), e]));
   const out = new Map();
+  const missing = s.checkedAt ? 'notfound' : 'unsearched'; // not among the last search's hits, or never searched
   const add = (n, x) => out.set(String(n), { ...out.get(String(n)), n: String(n), ...x });
-  for (const n of s.gaps || []) add(n, { state: pub.checkedAt && !listed.has(String(n)) ? 'unlisted' : 'missing' });
-  for (const e of pub.newer || []) add(e.n, { state: 'missing' });
+  for (const n of s.gaps || []) add(n, { state: pub.checkedAt && !listed.has(String(n)) ? 'unlisted' : missing });
+  for (const e of pub.newer || []) add(e.n, { state: missing });
   for (const e of pub.coming || []) add(e.n, { state: 'coming', date: e.date });
   for (const m of s.missing || []) add(m.n, { state: m.state === 'found' ? 'found' : 'loading', title: m.title });
   for (const g of out.values()) g.title = listed.get(g.n)?.title || g.title || '';
   return [...out.values()];
+}
+
+/** The releases of one missing episode in a dialog; the picked one goes to SABnzbd */
+async function pickRelease(s, g, reload) {
+  const title = `${t('library.episode', { n: g.n })}${g.title ? ' · ' + g.title : ''}`;
+  const d = modal(title, `<div class="panel releases" data-rels><div class="rel">${spinner}<div class="name">${esc(t('rel.searching'))}</div></div></div>`);
+  const box = d.querySelector('[data-rels]');
+  let rels;
+  try { rels = await api(`/api/me/library/radio/releases?key=${encodeURIComponent(s.key)}&n=${encodeURIComponent(g.n)}`); } catch (e) { box.innerHTML = `<div class="rel"><div></div><div class="name">${esc(errText(e))}</div></div>`; return; }
+  box.innerHTML = rels.length ? releaseRows(rels, t('rel.download')) : `<div class="rel"><div></div><div class="name">${esc(t('rel.none'))}</div></div>`;
+  box.querySelectorAll('[data-guid]').forEach((btn) => btn.addEventListener('click', () => busy(btn, async () => {
+    try {
+      await post('/api/me/library/radio/grab', { guid: btn.dataset.guid });
+      toast(t('toast.started'), 'ok');
+      d.remove();
+      await reload();
+    } catch (e) { toast(errText(e), 'err'); }
+  })));
 }
 
 /** One library series: its books in part order with the part on the cover, and the way to the missing ones */
@@ -95,9 +114,11 @@ export async function pageLibrarySeries(key) {
   const bookCard = (b) => `<a class="card" href="${b.asin && /^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : radio ? '#/library-series?key=' + encodeURIComponent(key) : '#/list?kind=series&name=' + encodeURIComponent(audible)}" title="${esc(b.title)}">
       <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}</div>
       <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`;
-  const ghostCard = (g) => `<div class="card ep-ghost" title="${esc(g.title || t('library.episode', { n: g.n }))}">
+  // an admin opens a missing episode to pick its release by hand (one in SABnzbd already is not offered)
+  const pickable = (g) => isAdmin() && g.state !== 'loading';
+  const ghostCard = (g) => `<${pickable(g) ? `a href="#" data-ep="${esc(g.n)}"` : 'div'} class="card ep-ghost" title="${esc(g.title || t('library.episode', { n: g.n }))}">
       <div class="cover-box">${s.books[0] ? `<img class="cover" src="${esc(cover(s.books[0].id))}" alt="" loading="lazy">` : '<div class="cover"></div>'}<span class="seq-badge">#${esc(g.n)}</span><span class="badge b-ep-${g.state}">${esc(t('library.ep.' + g.state))}</span></div>
-      <div class="card-meta"><div class="t">${esc(g.title || t('library.episode', { n: g.n }))}</div><div class="a">${esc(g.date ? t('library.publisherDate', { d: date(g.date) }) : t('library.ep.' + g.state + 'Hint'))}</div></div></div>`;
+      <div class="card-meta"><div class="t">${esc(g.title || t('library.episode', { n: g.n }))}</div><div class="a">${esc(g.date ? t('library.publisherDate', { d: date(g.date) }) : t('library.ep.' + g.state + 'Hint'))}</div></div></${pickable(g) ? 'a' : 'div'}>`;
   // owned and missing episodes in one row of numbers; books without a number at the end
   const grid = [...s.books.map((b) => [b.seq, bookCard(b)]), ...ghosts.map((g) => [g.n, ghostCard(g)])]
     .sort((a, b) => (a[0] === null ? Infinity : Number(a[0])) - (b[0] === null ? Infinity : Number(b[0]))).map((x) => x[1]).join('');
@@ -124,6 +145,11 @@ export async function pageLibrarySeries(key) {
   }));
   v.querySelector('[data-search]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try { await api('/api/me/library/radio', { method: 'POST', body: JSON.stringify({ key, grab: !!s.followName }) }); await reload(); } catch (err) { toast(errText(err), 'err'); }
+  }));
+  v.querySelectorAll('[data-ep]').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const g = ghosts.find((x) => x.n === a.dataset.ep);
+    pickRelease(s, g, reload);
   }));
   v.querySelector('[data-publisher]')?.addEventListener('submit', (e) => {
     e.preventDefault();

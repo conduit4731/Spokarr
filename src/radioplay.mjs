@@ -160,6 +160,34 @@ async function searchRadioSeries({ key: k, name, dir }, { grab = false, budget =
 }
 export const lastRadioCheck = (k) => results.get(k) || null;
 
+const offered = new Map(); // id the page got -> the release behind it; the download link stays here
+/** The releases of one episode, to pick by hand; the one the automatic search would take is marked ok */
+export async function episodeReleases({ name, dir }, n) {
+  const series = dir[dir.length - 1] || name;
+  const raw = [];
+  for (const q of [`${series} ${n}`, `${series} Folge ${n}`]) raw.push(...await prowlarr(q));
+  const list = [...new Map(raw.map((r) => [r.guid || r.downloadUrl, r])).values()]
+    .filter((r) => r.downloadUrl && parseEpisode(series, r.title || '')?.n === String(n));
+  const best = pickReleases(series, list, new Set()).find((c) => c.n === String(n));
+  if (offered.size > 2000) offered.clear();
+  return list.sort((a, b) => (b.size || 0) - (a.size || 0)).map((r) => {
+    const id = String(r.guid || r.downloadUrl);
+    offered.set(id, { link: r.downloadUrl, release: r.title, series, n: String(n), title: parseEpisode(series, r.title).title });
+    const ok = r.downloadUrl === best?.link;
+    return { guid: id, title: r.title, size: r.size, indexer: r.indexer, pubDate: r.publishDate, protocol: 'usenet', score: ok ? 100 : 50, ok, plus: [], minus: [] };
+  });
+}
+/** Sends the picked release to SABnzbd like the automatic search does */
+export async function grabEpisode(id) {
+  const r = offered.get(String(id));
+  if (!r) return null;
+  const d = await sab({ mode: 'addurl', name: r.link, nzbname: `${r.series} - Folge ${r.n} ${r.title}`.trim(), cat: RADIO_CATEGORY });
+  if (!d.status) throw new Error('SABnzbd did not take the release');
+  await fs.appendFile(TRIED, `${r.series}|${r.n}|${r.release}\n`);
+  log(`Radio play ${r.series}: episode ${r.n} picked by hand`);
+  return { ok: true, n: r.n };
+}
+
 /** Failed downloads of the radio play category leave with their files - only that category, the other apps need their history */
 async function clearFailed() {
   const h = await sab({ mode: 'history', failed_only: 1, cat: RADIO_CATEGORY, limit: 500 });

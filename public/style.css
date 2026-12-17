@@ -586,10 +586,12 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 /* fork: missing radio play episodes between the owned ones */
 .ep-ghost .cover { filter: grayscale(1) brightness(.4); }
 .ep-ghost .card-meta { opacity: .65; }
-.b-ep-missing { --dot: var(--amber); }
+.b-ep-notfound { --dot: var(--amber); }
+.b-ep-unsearched { --dot: #94a3b8; }
 .b-ep-found { --dot: #a78bfa; }
 .b-ep-loading { --dot: #818cf8; }
 .b-ep-coming { --dot: #38bdf8; }
 .b-ep-unlisted { --dot: #64748b; }
 .radio-tools summary { cursor: pointer; font-weight: 700; }
 .radio-tools[open] summary { margin-bottom: 10px; }
+.ep-ghost[href]:hover .cover { filter: grayscale(.6) brightness(.6); }

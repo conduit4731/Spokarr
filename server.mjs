@@ -24,7 +24,7 @@ import { testNzbget } from './src/nzbget.mjs';
 import { librarySeries } from './src/library.mjs';
 import { followLibrarySeries, setSeriesKind, waitForTranslation } from './src/watch.mjs';
 import { libraryIndex } from './src/library.mjs';
-import { checkRadioSeries } from './src/radioplay.mjs';
+import { checkRadioSeries, episodeReleases, grabEpisode } from './src/radioplay.mjs';
 import { publisherOf, refreshCatalog } from './src/publisher.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
 import { testSab } from './src/sab.mjs';
@@ -370,6 +370,18 @@ route('POST', '/api/me/library/radio', ADMIN, async ({ body }) => {
   const s = (await libraryIndex()).get(String(body.key || ''));
   if (!s) throw new UserError('not_found', {}, 404);
   return checkRadioSeries(s, { grab: body.grab === true });
+});
+// fork: one radio play episode by hand - its releases, and the one picked to SABnzbd
+route('GET', '/api/me/library/radio/releases', ADMIN, async ({ url }) => {
+  const s = (await libraryIndex()).get(String(url.searchParams.get('key') || ''));
+  const n = String(url.searchParams.get('n') || '');
+  if (!s || !/^\d{1,4}(\.\d)?$/.test(n)) throw new UserError('not_found', {}, 404);
+  return episodeReleases(s, n);
+});
+route('POST', '/api/me/library/radio/grab', ADMIN, async ({ body }) => {
+  const r = await grabEpisode(String(body.guid || ''));
+  if (!r) throw new UserError('release_gone');
+  return r;
 });
 // fork: the publisher's page of a radio play series (Holysoft, Contendo), read for its episode list
 route('PUT', '/api/me/library/source', ADMIN, async ({ body }) => {

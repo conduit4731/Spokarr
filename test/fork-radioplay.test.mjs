@@ -70,3 +70,29 @@ test('radio play or audiobook: guessed from the folders, set by hand wins, a swi
   assert.equal(state.settings.general.seriesKinds[key], undefined);
   assert.ok(!state.follows.some((f) => f.id === 'f2'), 'the radio play follow ends');
 });
+
+test('one episode by hand: only its releases, the automatic pick marked, the picked one to SABnzbd', async () => {
+  const { episodeReleases, grabEpisode } = await import('../src/radioplay.mjs');
+  Object.assign(state.settings.prowlarr, { url: 'http://prowlarr.test', apiKey: 'p' });
+  Object.assign(state.settings.sab, { url: 'http://sab.test', apiKey: 's' });
+  const added = [];
+  globalThis.fetch = async (u) => {
+    const url = new URL(u);
+    if (url.host === 'prowlarr.test') return Response.json([
+      { guid: 'a', title: 'Tony Ballard - Folge 50 Der Hexer', size: 90e6, downloadUrl: 'http://dl/a', indexer: 'X' },
+      { guid: 'b', title: 'Tony Ballard - Folge 50 Der Hexer FLAC', size: 400e6, downloadUrl: 'http://dl/b', indexer: 'X' },
+      { guid: 'c', title: 'Tony Ballard - Folge 51 Anderes', size: 90e6, downloadUrl: 'http://dl/c', indexer: 'X' },
+    ]);
+    added.push(Object.fromEntries(url.searchParams));
+    return Response.json({ status: true, nzo_ids: ['x'] });
+  };
+  const rels = await episodeReleases({ name: 'Tony Ballard', dir: ['Tony Ballard', 'Tony Ballard'] }, '50');
+  assert.deepEqual(rels.map((r) => [r.guid, r.ok]), [['b', false], ['a', true]]);
+  assert.ok(rels.every((r) => !('link' in r)), 'the download link stays on the server');
+  assert.deepEqual(await grabEpisode('a'), { ok: true, n: '50' });
+  const add = added.find((x) => x.mode === 'addurl');
+  assert.equal(add.name, 'http://dl/a');
+  assert.equal(add.nzbname, 'Tony Ballard - Folge 50 Der Hexer');
+  assert.equal(add.cat, 'audiobooks');
+  assert.equal(await grabEpisode('unbekannt'), null);
+});
