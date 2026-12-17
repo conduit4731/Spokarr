@@ -22,7 +22,9 @@ import { createInvite, deleteInvite, inviteInfo, publicInvite, redeemInvite } fr
 import { availableUpdate, checkUpdateNow, latestRelease, startUpdateCheck } from './src/update.mjs';
 import { testNzbget } from './src/nzbget.mjs';
 import { librarySeries } from './src/library.mjs';
-import { followLibrarySeries, waitForTranslation } from './src/watch.mjs';
+import { followLibrarySeries, setSeriesKind, waitForTranslation } from './src/watch.mjs';
+import { libraryIndex } from './src/library.mjs';
+import { checkRadioSeries } from './src/radioplay.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
 import { testSab } from './src/sab.mjs';
 import { DEFAULT_PERMISSIONS, LIBRARY_DIR, loadState, save, state } from './src/store.mjs';
@@ -356,10 +358,18 @@ route('GET', '/api/logs/download', ADMIN, ({ res, url }) => {
 route('GET', '/api/me/follows', USER, ({ user }) => followsOf(user));
 // fork: the library's series (Lists → Library) and their covers
 route('GET', '/api/me/library', USER, async ({ user }) => Promise.all((await librarySeries(user)).map(async (x) => {
+  if (x.kind === 'radio') return x; // episodes by number, not Audible books
   // with their request state; one already in the library (another edition) is not missing
   const missing = (await annotate(x.missing)).filter((b) => b.status?.state !== 'available');
   return { ...x, missing, newCount: missing.length };
 })));
+// fork: radio play or audiobook per series, and a search for a radio play's missing episodes now
+route('PUT', '/api/me/library/kind', ADMIN, ({ body }) => setSeriesKind(String(body.key || ''), body.kind, body.name));
+route('POST', '/api/me/library/radio', ADMIN, async ({ body }) => {
+  const s = (await libraryIndex()).get(String(body.key || ''));
+  if (!s) throw new UserError('not_found', {}, 404);
+  return checkRadioSeries(s, { grab: body.grab === true });
+});
 route('PUT', '/api/me/library/follow', USER, ({ user, body }) => followLibrarySeries(user, String(body.key || ''), body.on === true));
 route('GET', /^\/api\/library\/cover\/([\w-]+)$/, USER, ({ m, res }) => absCover(m[1], res));
 route('POST', '/api/me/follows', USER, ({ user, body }) => follow(user, body));

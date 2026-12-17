@@ -2,6 +2,8 @@
 // Both run as small background jobs on the JSON storage; new books are shown on Discover and, when the
 // person wants it, requested automatically through their normal approval.
 import { absEnabled, absItems } from './abs.mjs';
+import { autoKind, libraryIndex as librarySeriesIndex, seriesKindOf } from './library.mjs';
+import { checkRadioSeries, runRadioPlays } from './radioplay.mjs';
 import { contentLanguage, getBook, listBy, searchAudible } from './audible.mjs';
 import { matchScore } from './chaptarr.mjs';
 import { notify as sendNotification } from './notify.mjs';
@@ -493,8 +495,38 @@ async function audibleSeries(s) {
 const offsetOf = (s, target) => (s.max !== null && Number.isFinite(target.after) ? Math.round((s.max - target.after) * 100) / 100 : 0);
 const libraryFollowOf = (user, key) => state.follows.find((f) => f.userId === user.id && f.kind === 'series' && (f.libraryKey === key || seriesKey(f.name) === key));
 
+/**
+ * Fork: radio play or audiobook, set by hand for one library series ('' = guess again). Follows of the
+ * other kind for it end: a radio play is not looked for on Audible, an audiobook not by episode number.
+ */
+export async function setSeriesKind(key, kind, name = '') {
+  const g = state.settings.general;
+  const kinds = { ...(g.seriesKinds || {}) };
+  if (kind === 'radio' || kind === 'book') kinds[key] = { kind, name: String(name).slice(0, 200) }; else delete kinds[key];
+  g.seriesKinds = kinds;
+  const lib = (await librarySeriesIndex()).get(key);
+  const now = kinds[key]?.kind || (lib ? autoKind(lib) : 'book');
+  state.follows = state.follows.filter((f) => !(f.libraryKey === key && ((now === 'radio' && f.kind === 'series') || (now !== 'radio' && f.kind === 'radio'))));
+  await Promise.all([save.settings(), save.follows()]);
+  return { kinds };
+}
+
 /** Fork: the tick on a series in Lists → Library - follow it under Audible's name, or stop following it. */
 export async function followLibrarySeries(user, key, on) {
+  const lib = (await librarySeriesIndex()).get(key);
+  if (lib && seriesKindOf(lib) === 'radio') {
+    if (user.role !== 'admin') throw new UserError('forbidden', {}, 403); // it downloads without a request
+    const i = state.follows.findIndex((f) => f.userId === user.id && f.kind === 'radio' && f.libraryKey === key);
+    if (!on && i >= 0) state.follows.splice(i, 1);
+    if (on && i < 0) {
+      state.follows.push({ id: randomId(4), userId: user.id, kind: 'radio', name: lib.name, libraryKey: key, createdAt: new Date().toISOString() });
+      // the first search right away: grabs what is missing
+      checkRadioSeries(lib, { grab: true }).then((r) => { const f = state.follows.find((x) => x.kind === 'radio' && x.libraryKey === key); if (f) { f.lastCheck = r; save.follows(); } })
+        .catch((e) => log(`Radio play ${lib.name}:`, e.message));
+    }
+    await save.follows();
+    return { following: on, name: lib.name };
+  }
   const existing = libraryFollowOf(user, key);
   if (!on) {
     if (existing) await unfollow(user, existing.id);
@@ -519,6 +551,12 @@ export async function syncLibraryFollows({ force = false } = {}) {
   const owner = state.users.find((u) => u.owner && !u.disabled) || state.users.find((u) => u.role === 'admin' && !u.disabled);
   if (!owner) return 0;
   const { series, authors } = libraryIndex(await absItems({ strict: true }), g.libraryFollowAuthors);
+  // fork: a radio play (auto or set in the app) is followed by episode number, not on Audible
+  for (const s of (await librarySeriesIndex()).values()) if (series.has(s.key)) series.get(s.key).radio = seriesKindOf(s) === 'radio';
+  // a series switched to radio play loses its Audible follow
+  const before = state.follows.length;
+  state.follows = state.follows.filter((f) => !(f.kind === 'series' && f.libraryKey && series.get(f.libraryKey)?.radio));
+  if (state.follows.length !== before) await save.follows();
   const excluded = new Set((g.libraryFollowExclude || []).map(seriesKey));
   // dropped by hand: by the library's key and by the name it was followed under
   const dropped = new Set((owner.libraryUnfollowed || []).flatMap((x) => [x.kind + ':' + seriesKey(x.name), ...(x.key ? ['series:' + x.key] : [])]));
@@ -556,11 +594,13 @@ export async function runWatchJobs() {
   try {
     const now = Date.now();
     for (const f of state.follows) {
+      if (f.kind === 'radio') continue; // fork: radio plays, see runRadioPlays
       if (f.checkedAt && now - Date.parse(f.checkedAt) < FOLLOW_EVERY) continue;
       try { await checkFollow(f); } catch (e) { log(`Checking ${f.name} failed:`, e.message); f.checkedAt = new Date().toISOString(); }
     }
     await save.follows();
     await syncLibraryFollows().catch((e) => log('Following the library failed:', e.message));
+    await runRadioPlays(async (key) => (await librarySeriesIndex()).get(key)).then(() => save.follows()).catch((e) => log('Radio plays failed:', e.message));
     for (const u of state.users) {
       const hc = u.lists?.hardcover;
       if (u.disabled || !hc?.token || (hc.syncedAt && now - Date.parse(hc.syncedAt) < LIST_EVERY)) continue;

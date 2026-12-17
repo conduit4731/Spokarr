@@ -3,27 +3,62 @@ import { absItems } from './abs.mjs';
 import path from 'node:path';
 import { LIBRARY_DIR, state } from './store.mjs';
 import { safeName, seriesKey } from './util.mjs';
+import { gapsOf, lastRadioCheck, ownedEpisodes } from './radioplay.mjs';
 
-/** Every series in the library with its books in part order, and the name it is followed under. */
-export async function librarySeries(user) {
+// the folder of a library item under the library folder, as parts: ["Murder Tales", "Murder Tales"]
+const folderOf = (itemPath) => {
+  const rel = path.relative(state.settings.abs.libraryMount || LIBRARY_DIR, itemPath).split(path.sep);
+  return rel[0]?.startsWith('..') ? [] : rel.slice(0, -1);
+};
+
+/**
+ * Radio play (Hörspiel) or audiobook series. Set by hand in the app (`general.seriesKinds`), else guessed
+ * like the radio play scripts do: filed as Series/Series/NN, or the author is the series itself.
+ */
+export function autoKind({ key, dir = [], authors = [] }) {
+  if (dir.length >= 2 && seriesKey(dir[0]) === seriesKey(dir[1]) && seriesKey(dir[1]) === key) return 'radio';
+  return authors.some((a) => seriesKey(a) === key) ? 'radio' : 'book';
+}
+export const seriesKindOf = (s) => state.settings.general.seriesKinds?.[s.key]?.kind || autoKind(s);
+
+/** The library's series: key -> { key, name, books, dir (the folder its parts share), authors } */
+export async function libraryIndex() {
   const series = new Map();
   for (const i of await absItems()) {
     for (const s of i.series || []) {
       const key = seriesKey(s.name);
-      const cur = series.get(key) || { key, name: s.name, books: [] };
+      const cur = series.get(key) || { key, name: s.name, books: [], dir: [], authors: [] };
       cur.books.push({ id: i.id, title: i.title, asin: i.asin || '', seq: s.seq, author: i.authors?.[0] || '' });
+      const dir = folderOf(i.path);
+      if (dir.length >= 2 && !cur.dir.length) cur.dir = dir;
+      for (const a of i.authors || []) if (!cur.authors.includes(a)) cur.authors.push(a);
       series.set(key, cur);
     }
   }
-  const follows = state.follows.filter((f) => f.userId === user.id && f.kind === 'series');
-  return [...series.values()].map((s) => {
+  for (const s of series.values()) if (!s.dir.length) s.dir = [s.authors[0] || s.name, s.name];
+  return series;
+}
+
+/** Every series in the library with its books in part order, how it is followed and what it lacks. */
+export async function librarySeries(user) {
+  const series = await libraryIndex();
+  const follows = state.follows.filter((f) => f.userId === user.id && (f.kind === 'series' || f.kind === 'radio'));
+  return Promise.all([...series.values()].map(async (s) => {
     s.books.sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.title.localeCompare(b.title));
-    const f = follows.find((x) => x.libraryKey === s.key || seriesKey(x.name) === s.key);
+    const kind = seriesKindOf(s);
+    const base = { key: s.key, name: s.name, books: s.books, kind, autoKind: autoKind(s), dir: s.dir };
+    if (kind === 'radio') {
+      const f = follows.find((x) => x.kind === 'radio' && x.libraryKey === s.key);
+      const check = lastRadioCheck(s.key) || f?.lastCheck || null;
+      const missing = (check?.missing || []).filter((m) => m.state !== 'grabbed' || f);
+      return { ...base, followName: f ? s.name : '', newCount: missing.length, missing, checkedAt: check?.checkedAt || null, gaps: gapsOf(await ownedEpisodes(s.dir)) };
+    }
+    const f = follows.find((x) => x.kind === 'series' && (x.libraryKey === s.key || seriesKey(x.name) === s.key));
     // the parts not in the library yet, in part order like the series page on Audible
     const seq = (b) => parseFloat(String((b.series || []).find((x) => seriesKey(x.title) === seriesKey(f.name))?.seq ?? '').replace(',', '.'));
     const missing = f ? [...(f.found || [])].sort((a, b) => (Number.isFinite(seq(a)) ? seq(a) : Infinity) - (Number.isFinite(seq(b)) ? seq(b) : Infinity)) : [];
-    return { ...s, followName: f?.name || '', newCount: missing.length, missing };
-  }).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    return { ...base, followName: f?.name || '', newCount: missing.length, missing };
+  })).then((list) => list.sort((a, b) => a.name.localeCompare(b.name, 'de')));
 }
 
 // "Der Herr der Ringe" / "Herr der Ringe": series names compared without articles

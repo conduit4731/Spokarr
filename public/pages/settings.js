@@ -162,6 +162,7 @@ function general() {
       ${toggle('libraryFollow', g.libraryFollow === true, t('settings.libraryFollowOn'), t('settings.libraryFollowOnHint'))}
       ${toggle('libraryFollowAuthors', g.libraryFollowAuthors === true, t('settings.libraryFollowAuthors'), t('settings.libraryFollowAuthorsHint'))}
       ${toggle('libraryFollowAuto', g.libraryFollowAuto === true, t('settings.libraryFollowAuto'), t('settings.libraryFollowAutoHint'))}
+      ${Object.keys(g.seriesKinds || {}).length ? `<div class="field"><span>${esc(t('settings.seriesKinds'))}</span><ul class="open-list">${Object.entries(g.seriesKinds).map(([k, x]) => `<li data-kind-key="${esc(k)}"><span><b>${esc(x.name || k)}</b> · ${esc(t('library.kind.' + x.kind))}</span><button type="button" class="btn btn-sm btn-ghost" data-kind-reset>${esc(t('settings.reset'))}</button></li>`).join('')}</ul><small>${esc(t('settings.seriesKindsHint'))}</small></div>` : ''}
       ${field(t('settings.libraryFollowExclude'), text('libraryFollowExclude', (g.libraryFollowExclude || []).join('; '), 'placeholder="Die drei ???; John Sinclair"'), t('settings.libraryFollowExcludeHint'))}`)}
     ${section(t('settings.app'), `
       <div class="grid-2">${field(t('settings.appUrl'), text('appUrl', g.appUrl, 'type="url" placeholder="https://spokarr.example.com"'), t('settings.appUrlHint'))}
@@ -179,6 +180,11 @@ const rowEditor = (r = {}) => `<div class="row-edit">
 function bindGeneral() {
   const f = document.getElementById('f');
   const rows = f.querySelector('#rows');
+  // fork: a series set to radio play or audiobook by hand goes back to what its folders say
+  f.querySelectorAll('[data-kind-reset]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
+    const li = b.closest('[data-kind-key]');
+    try { await put('/api/me/library/kind', { key: li.dataset.kindKey, kind: '' }); li.remove(); } catch (err) { toast(errText(err), 'err'); }
+  })));
   f.querySelector('#addRow').addEventListener('click', () => rows.insertAdjacentHTML('beforeend', rowEditor()));
   rows.addEventListener('click', (e) => e.target.closest('[data-remove]')?.closest('.row-edit').remove());
   f.addEventListener('submit', (e) => {
