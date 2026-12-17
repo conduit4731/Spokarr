@@ -1,0 +1,57 @@
+# Fork only: merges BlugDeg/Spokarr main into this fork's main once a week, after the tests pass, then
+# builds ghcr.io/conduit4731/spokarr:edge. The Unraid server pulls it afterwards (spokarr-update.sh there).
+# A failed run (merge conflict, red tests) leaves main untouched; GitHub mails the failure.
+# shortcut: GITHUB_TOKEN may not push commits that change files in .github/workflows; if upstream
+# edits its workflows, the push step fails and the merge has to be pushed by hand once.
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'   # Mondays 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream/main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/BlugDeg/Spokarr.git
+          git fetch upstream main --tags
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Nothing new upstream."
+            echo "NEW=0" >> "$GITHUB_ENV"
+          else
+            git merge --no-edit upstream/main
+            echo "NEW=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: env.NEW == '1'
+        with:
+          node-version: 22
+
+      - name: Test the merge
+        if: env.NEW == '1'
+        run: npm run check && npm test
+
+      - name: Push
+        if: env.NEW == '1'
+        run: git push origin HEAD:main --tags
+
+      # A push with GITHUB_TOKEN starts no workflows: build the image explicitly
+      - name: Build the image
+        if: env.NEW == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docker.yml --ref main

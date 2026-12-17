@@ -102,6 +102,13 @@ function applySettings(body) {
     if (g.updateCheck !== undefined) s.general.updateCheck = bool(g.updateCheck);
     if (g.requireAuthor !== undefined) s.general.requireAuthor = bool(g.requireAuthor);
     if (g.retryHours !== undefined) s.general.retryHours = Math.min(720, Math.max(0, Math.round(Number(g.retryHours)) || 0));
+    if (g.libraryFollow !== undefined) s.general.libraryFollow = bool(g.libraryFollow);
+    if (g.libraryFollowAuthors !== undefined) s.general.libraryFollowAuthors = bool(g.libraryFollowAuthors);
+    if (g.libraryFollowAuto !== undefined) s.general.libraryFollowAuto = bool(g.libraryFollowAuto);
+    if (g.libraryFollowExclude !== undefined) {
+      const list = Array.isArray(g.libraryFollowExclude) ? g.libraryFollowExclude : String(g.libraryFollowExclude).split(/[;\n]/);
+      s.general.libraryFollowExclude = list.map((x) => String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 500);
+    }
     if (g.stallHours !== undefined) s.general.stallHours = Math.min(168, Math.max(1, Number(g.stallHours) || 6));
   }
   if (body.oidc) {

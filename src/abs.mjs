@@ -140,6 +140,17 @@ const PAGE_WAIT = 20e3;
 // the mount picks the library when none is chosen (libraryId), so a new one is another library
 const source = () => `${cfg().url}|${cfg().libraryId}|${cfg().libraryMount}`;
 
+/**
+ * Fork: Audiobookshelf's minified seriesName, "The Horus Heresy #44, Siege of Terra #2", as
+ * [{ name, seq }]. shortcut: a series whose own name has ", " in it is split in two; follow it by hand.
+ */
+export function parseSeriesNames(value) {
+  return String(value || '').split(/,\s+/).map((x) => {
+    const m = x.match(/^(.*?)\s*#\s*([\d.]+)\s*$/);
+    return m ? { name: m[1].trim(), seq: Number(m[2]) } : { name: x.trim(), seq: null };
+  }).filter((x) => x.name);
+}
+
 /** Whether Audiobookshelf has answered with the list of the library set up now (it may be minutes old). */
 export const absListKnown = () => lastGood?.from === source();
 
@@ -165,6 +176,9 @@ function loadItems(from) {
         asin: i.media?.metadata?.asin || '',
         key: norm(cleanTitle(i.media?.metadata?.title || '')),
         author: norm(firstAuthor(i.media?.metadata?.authorName) || i.media?.metadata?.authors?.[0]?.name || authorFromPath(i.path)),
+        // fork: what "follow the library" needs - every author and series with the part number
+        authors: String(i.media?.metadata?.authorName || '').split(/\s*,\s*/).filter(Boolean),
+        series: parseSeriesNames(i.media?.metadata?.seriesName),
       }));
       // an answer for a library that is no longer configured does not replace the current one's
       if (from === source()) { lastGood = { from, items }; failed = null; }

@@ -1,6 +1,7 @@
 // "Set and forget": followed authors and series, and reading lists (Hardcover, Goodreads export).
 // Both run as small background jobs on the JSON storage; new books are shown on Discover and, when the
 // person wants it, requested automatically through their normal approval.
+import { absEnabled, absItems } from './abs.mjs';
 import { contentLanguage, listBy, searchAudible } from './audible.mjs';
 import { matchScore } from './chaptarr.mjs';
 import { notify as sendNotification } from './notify.mjs';
@@ -16,7 +17,9 @@ const AUTO_RETRY = 6 * HOUR; // a failed automatic request from the reading list
 // Automatic requests per person and run – a long list is worked off over several runs
 const AUTO_PER_RUN = 5;
 const AUTO_TRIES = 3; // a followed book whose automatic request keeps failing is announced instead after this many checks
-const KINDS = ['author', 'series'];
+const KINDS = ['author', 'series', 'narrator']; // fork: narrators too
+const LIBRARY_EVERY = 24 * HOUR;
+const LIBRARY_PER_RUN = 20; // new library follows per run: each one asks Audible for the list
 
 // What is kept of a book for the personal rows (the full entry comes from Audible on the book page)
 const slim = (b) => ({
@@ -49,8 +52,19 @@ export function followsOf(user) {
     .map(({ seen, ...f }) => ({ ...f, newCount: (f.found || []).filter((b) => Date.parse(b.at) > since).length }));
 }
 
-/** Follow an author or series. The books there today count as known, only later ones are "new". */
-export async function follow(user, { kind, name, auto = false } = {}) {
+// Fork: the part number a book has in the series `name`, or null
+const partOf = (b, name) => {
+  const s = (b.series || []).find((x) => seriesKey(x.title) === seriesKey(name));
+  const n = s ? parseFloat(String(s.seq ?? s.sequence ?? '').replace(',', '.')) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * Follow an author or series. The books there today count as known, only later ones are "new".
+ * Fork: `after` (series only, set when following from the library): parts numbered above it count as
+ * new even when they are out already - the continuations of what you own.
+ */
+export async function follow(user, { kind, name, auto = false, after = null, fromLibrary = false } = {}) {
   name = String(name || '').trim().slice(0, 200);
   if (!KINDS.includes(kind) || !name) throw new UserError('follow_invalid');
   const same = kind === 'series' ? seriesKey : norm;
@@ -59,7 +73,11 @@ export async function follow(user, { kind, name, auto = false } = {}) {
     f.auto = !!auto;
   } else {
     const now = await books(kind, name);
-    f = { id: randomId(4), userId: user.id, kind, name, auto: !!auto, createdAt: new Date().toISOString(), checkedAt: new Date().toISOString(), seen: now.map((b) => b.asin), found: [] };
+    const continuing = kind === 'series' && Number.isFinite(after);
+    const known = continuing ? now.filter((b) => !(partOf(b, name) > after)) : now;
+    f = { id: randomId(4), userId: user.id, kind, name, auto: !!auto, createdAt: new Date().toISOString(), checkedAt: new Date().toISOString(), seen: known.map((b) => b.asin), found: [] };
+    if (continuing) { f.after = after; f.checkedAt = new Date(0).toISOString(); } // checked on the next run, so the continuations show up then
+    if (fromLibrary) f.fromLibrary = true;
     state.follows.push(f);
     f.scope = scope();
   }
@@ -71,8 +89,14 @@ export async function follow(user, { kind, name, auto = false } = {}) {
 export async function unfollow(user, id) {
   const i = state.follows.findIndex((f) => f.id === id && f.userId === user.id);
   if (i < 0) throw new UserError('not_found', {}, 404);
-  state.follows.splice(i, 1);
+  const [gone] = state.follows.splice(i, 1);
   await save.follows();
+  // fork: followed from the library and dropped by hand - the library sync leaves it alone from now on
+  const u = userOf(user.id);
+  if (gone.fromLibrary && u) {
+    u.libraryUnfollowed = [...(u.libraryUnfollowed || []), { kind: gone.kind, name: gone.name }].slice(-1000);
+    await save.users();
+  }
 }
 
 async function checkFollow(f) {
@@ -95,6 +119,11 @@ async function checkFollow(f) {
   const fresh = [];
   for (const b of await books(f.kind, f.name)) {
     if (!b.asin || seen.has(b.asin)) continue;
+    // fork: a numbered part above what you owned when following counts as new, however old it is
+    if (Number.isFinite(f.after) && partOf(b, f.name) !== null) {
+      if (partOf(b, f.name) > f.after) fresh.push(b); else seen.add(b.asin);
+      continue;
+    }
     if (before && b.release && b.release.slice(0, 10) < before) seen.add(b.asin);
     else fresh.push(b);
   }
@@ -369,6 +398,58 @@ export function personalRows(user) {
   ];
 }
 
+// ---------- Fork: following the Audiobookshelf library ----------
+
+let librarySyncedAt = 0;
+/**
+ * Follows every series of the library (and its authors when switched on) for the owner, so new books and
+ * continuations turn up without pressing "Follow" for each. Skipped: the exclusion list, and series whose
+ * author is the series itself (radio plays filed as Series/Series/NN, which another pipeline fetches).
+ * At most LIBRARY_PER_RUN new follows a run; the rest follow on the next runs. Unfollowing one by hand
+ * is remembered, so it is not followed again.
+ */
+export async function syncLibraryFollows({ force = false } = {}) {
+  const g = state.settings.general;
+  if (!g.libraryFollow || !absEnabled()) return 0;
+  if (!force && Date.now() - librarySyncedAt < LIBRARY_EVERY) return 0;
+  const owner = state.users.find((u) => u.owner && !u.disabled) || state.users.find((u) => u.role === 'admin' && !u.disabled);
+  if (!owner) return 0;
+  const items = await absItems({ strict: true });
+  const excluded = new Set((g.libraryFollowExclude || []).map(seriesKey));
+  const dropped = new Set((owner.libraryUnfollowed || []).map((x) => x.kind + ':' + seriesKey(x.name)));
+  const radioPlay = new Set();
+  const series = new Map(); // key -> { name, max }
+  const authors = new Map();
+  for (const i of items) {
+    for (const s of i.series || []) {
+      const key = seriesKey(s.name);
+      if ((i.authors || []).some((a) => seriesKey(a) === key)) radioPlay.add(key);
+      const cur = series.get(key) || { name: s.name, max: null };
+      if (s.seq !== null && !(cur.max >= s.seq)) cur.max = s.seq;
+      series.set(key, cur);
+    }
+    if (g.libraryFollowAuthors) for (const a of i.authors || []) if (!authors.has(norm(a))) authors.set(norm(a), a);
+  }
+  const followed = (kind, name) => state.follows.some((f) => f.userId === owner.id && f.kind === kind && (kind === 'series' ? seriesKey(f.name) === seriesKey(name) : norm(f.name) === norm(name)));
+  const todo = [
+    ...[...series].filter(([key]) => !excluded.has(key) && !radioPlay.has(key) && !dropped.has('series:' + key))
+      .map(([, s]) => ({ kind: 'series', name: s.name, after: s.max })),
+    ...[...authors.values()].filter((a) => !excluded.has(seriesKey(a)) && !radioPlay.has(seriesKey(a)) && !dropped.has('author:' + seriesKey(a)))
+      .map((a) => ({ kind: 'author', name: a, after: null })),
+  ].filter((x) => !followed(x.kind, x.name));
+  let added = 0;
+  for (const x of todo.slice(0, LIBRARY_PER_RUN)) {
+    try {
+      await follow(owner, { ...x, auto: !!g.libraryFollowAuto, fromLibrary: true });
+      added++;
+    } catch (e) { log(`Following ${x.name} from the library failed:`, e.message); }
+  }
+  // all done: wait a day; more to do: the next run (10 min) carries on
+  if (todo.length <= LIBRARY_PER_RUN) librarySyncedAt = Date.now();
+  if (added) log(`Library: now following ${added} more (${Math.max(0, todo.length - added)} to go)`);
+  return added;
+}
+
 // ---------- Background job ----------
 
 let running = false;
@@ -382,6 +463,7 @@ export async function runWatchJobs() {
       try { await checkFollow(f); } catch (e) { log(`Checking ${f.name} failed:`, e.message); f.checkedAt = new Date().toISOString(); }
     }
     await save.follows();
+    await syncLibraryFollows().catch((e) => log('Following the library failed:', e.message));
     for (const u of state.users) {
       const hc = u.lists?.hardcover;
       if (u.disabled || !hc?.token || (hc.syncedAt && now - Date.parse(hc.syncedAt) < LIST_EVERY)) continue;

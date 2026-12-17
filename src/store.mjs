@@ -90,6 +90,11 @@ function settingsFromEnv() {
       requireAuthor: false,
       // search approved requests without a good release again every n hours (0 = off)
       retryHours: env.RETRY_HOURS !== undefined && env.RETRY_HOURS !== '' ? Number(env.RETRY_HOURS) : 12,
+      // fork: follow the series (and optionally authors) of the Audiobookshelf library for the owner
+      libraryFollow: false,
+      libraryFollowAuthors: false,
+      libraryFollowAuto: false,
+      libraryFollowExclude: [],
     },
     notifications: {
       discord: { enabled: false, webhook: '', events: ['pending', 'available', 'failed', 'stalled'] },

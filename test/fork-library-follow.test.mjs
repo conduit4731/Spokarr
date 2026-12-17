@@ -1,0 +1,98 @@
+// Fork: following the Audiobookshelf library (series continuations, radio plays skipped) and narrators
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spokarr-test-'));
+process.env.DATA_DIR = dir;
+process.env.AUDIBLE_REGION = 'us';
+const { loadState, state } = await import('../src/store.mjs');
+const { uncache } = await import('../src/util.mjs');
+await loadState();
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+Object.assign(state.settings.abs, { url: 'http://abs.test', apiKey: 'k', libraryId: 'lib1' });
+
+const product = (asin, title, { series, seq, author = 'Graham McNeill', narrator = 'Tom Jacobs', release = '2020-01-01' } = {}) => ({
+  asin, title, language: 'english', authors: [{ name: author }], narrators: [{ name: narrator }], release_date: release,
+  ...(series ? { series: [{ title: series, sequence: String(seq) }] } : {}),
+});
+const CATALOG = [
+  product('B0HH43', 'Shattered Legions', { series: 'The Horus Heresy', seq: 43 }),
+  product('B0HH44', 'Der Rote König', { series: 'The Horus Heresy', seq: 44 }),
+  product('B0HH45', 'The Crimson Fist', { series: 'The Horus Heresy', seq: 45 }),
+  product('B0HH46', 'Praetorian of Dorn', { series: 'The Horus Heresy', seq: 46, release: '2099-01-01' }),
+  product('B0DDF1', 'Die drei ??? 230', { series: 'Die drei ???', seq: 230, author: 'Die drei ???' }),
+  product('B0TJ01', 'Another reading', { narrator: 'Tom Jacobs', author: 'Someone' }),
+];
+let abs = [];
+globalThis.fetch = async (u) => {
+  const url = new URL(u);
+  if (url.host === 'abs.test') return Response.json({ results: abs });
+  const kw = (url.searchParams.get('keywords') || '').toLowerCase();
+  const narrator = url.searchParams.get('narrator');
+  const author = url.searchParams.get('author');
+  const hits = CATALOG.filter((p) => (narrator ? p.narrators.some((n) => n.name === narrator)
+    : author ? p.authors.some((a) => a.name === author)
+      : (p.series || []).some((s) => s.title.toLowerCase().includes(kw))));
+  return Response.json({ products: hits });
+};
+const item = (id, title, authorName, seriesName) => ({ id, path: `/data/${id}`, media: { numAudioFiles: 3, metadata: { title, authorName, seriesName } } });
+
+const { follow, unfollow, syncLibraryFollows, runWatchJobs } = await import('../src/watch.mjs');
+const owner = { id: 'o1', username: 'owner', role: 'admin', owner: true };
+state.users.push(owner);
+
+test('the library is followed: a series continues after its highest owned part, radio plays and exclusions are left out', async () => {
+  abs = [
+    item('a', 'Aufstieg des Horus', 'Warhammer 40k', 'The Horus Heresy #1'),
+    item('b', 'Der Rote König', 'Graham McNeill', 'The Horus Heresy #44'),
+    item('c', 'Folge 229', 'Die drei ???', 'Die drei ??? #229'),
+    item('d', 'Eisenhorn 1', 'Dan Abnett', 'Eisenhorn #1'),
+  ];
+  state.settings.general.libraryFollow = true;
+  state.settings.general.libraryFollowExclude = ['Eisenhorn'];
+  uncache('');
+  const added = await syncLibraryFollows({ force: true });
+  const mine = state.follows.filter((f) => f.userId === owner.id);
+  assert.equal(added, 1);
+  assert.deepEqual(mine.map((f) => [f.kind, f.name, f.after]), [['series', 'The Horus Heresy', 44]]);
+
+  // the next check reports the parts after 44, also the one already out (45) - not 43, a gap before it
+  uncache('list:');
+  await runWatchJobs();
+  const hh = state.follows.find((f) => f.name === 'The Horus Heresy');
+  assert.deepEqual(hh.found.map((b) => b.asin).sort(), ['B0HH45', 'B0HH46']);
+});
+
+test('a library follow dropped by hand is not followed again', async () => {
+  const hh = state.follows.find((f) => f.name === 'The Horus Heresy');
+  await unfollow(owner, hh.id);
+  uncache('');
+  assert.equal(await syncLibraryFollows({ force: true }), 0);
+  assert.ok(!state.follows.some((f) => f.name === 'The Horus Heresy'));
+});
+
+test('authors are followed only when switched on, and only for books from now on', async () => {
+  state.settings.general.libraryFollowAuthors = true;
+  owner.libraryUnfollowed = [];
+  uncache('');
+  await syncLibraryFollows({ force: true });
+  const names = state.follows.filter((f) => f.kind === 'author').map((f) => f.name).sort();
+  // not "Die drei ???" (a radio play: the author is the series); Dan Abnett is in, only his series was excluded
+  assert.deepEqual(names, ['Dan Abnett', 'Graham McNeill', 'Warhammer 40k']);
+  const gm = state.follows.find((f) => f.name === 'Graham McNeill');
+  assert.equal(gm.after, undefined);
+  assert.equal(gm.found.length, 0);
+});
+
+test('a narrator can be followed like an author', async () => {
+  const user = { id: 'u2', username: 'listener', role: 'user', permissions: { request: true } };
+  state.users.push(user);
+  uncache('list:');
+  const f = await follow(user, { kind: 'narrator', name: 'Tom Jacobs' });
+  assert.equal(f.kind, 'narrator');
+  const stored = state.follows.find((x) => x.id === f.id);
+  assert.ok(stored.seen.includes('B0TJ01')); // what is out today is known, not new
+});

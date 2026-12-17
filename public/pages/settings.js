@@ -158,6 +158,11 @@ function general() {
       ${toggle('manageRequests', g.defaultPermissions.manageRequests, t('perm.manageRequests'), t('perm.manageRequestsHint'))}`, t('settings.defaultsHint'))}
     ${section(t('settings.matching'), toggle('requireAuthor', g.requireAuthor === true, t('settings.requireAuthor'), t('settings.requireAuthorHint')))}
     ${section(t('settings.abs'), toggle('tagRequester', g.tagRequester, t('settings.tagRequester'), t('settings.tagRequesterHint')))}
+    ${section(t('settings.libraryFollow'), `
+      ${toggle('libraryFollow', g.libraryFollow === true, t('settings.libraryFollowOn'), t('settings.libraryFollowOnHint'))}
+      ${toggle('libraryFollowAuthors', g.libraryFollowAuthors === true, t('settings.libraryFollowAuthors'), t('settings.libraryFollowAuthorsHint'))}
+      ${toggle('libraryFollowAuto', g.libraryFollowAuto === true, t('settings.libraryFollowAuto'), t('settings.libraryFollowAutoHint'))}
+      ${field(t('settings.libraryFollowExclude'), text('libraryFollowExclude', (g.libraryFollowExclude || []).join('; '), 'placeholder="Die drei ???; John Sinclair"'), t('settings.libraryFollowExcludeHint'))}`)}
     ${section(t('settings.app'), `
       <div class="grid-2">${field(t('settings.appUrl'), text('appUrl', g.appUrl, 'type="url" placeholder="https://spokarr.example.com"'), t('settings.appUrlHint'))}
       ${field(t('settings.stallHours'), text('stallHours', g.stallHours ?? 6, 'type="number" min="1" max="168"'), t('settings.stallHoursHint'))}
@@ -183,6 +188,9 @@ function bindGeneral() {
         await save({ general: {
           region: f.region.value, contentLanguage: f.contentLanguage.value, tagRequester: f.tagRequester.checked,
           appUrl: f.appUrl.value, stallHours: Number(f.stallHours.value), retryHours: Number(f.retryHours.value), updateCheck: f.updateCheck.checked, requireAuthor: f.requireAuthor.checked,
+          // fork: library follow (?. - a form without the section, e.g. in tests, leaves it unchanged)
+          libraryFollow: f.libraryFollow?.checked, libraryFollowAuthors: f.libraryFollowAuthors?.checked, libraryFollowAuto: f.libraryFollowAuto?.checked,
+          libraryFollowExclude: f.libraryFollowExclude?.value.split(/;/).map((x) => x.trim()).filter(Boolean),
           discoverRows: [...rows.querySelectorAll('.row-edit')].map((r) => Object.fromEntries([...r.querySelectorAll('[data-k]')].map((i) => [i.dataset.k, i.value]))),
           discoverGenres: readGenres(f.discoverGenres.value, data.general.discoverGenres, genres || []),
           hiddenGenres: readGenres(f.hiddenGenres.value, data.general.hiddenGenres, genres || []),

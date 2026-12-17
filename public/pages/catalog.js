@@ -92,7 +92,7 @@ export async function pageList(kind, name, sort = '') {
   if (leftPage(here)) return;
   const items = res.items || [];
   const back = `#/list?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(name)}`;
-  const followable = kind === 'author' || kind === 'series';
+  const followable = kind === 'author' || kind === 'series' || kind === 'narrator'; // fork: narrators too
   v.innerHTML = `<div class="page-head"><h1 class="page-title">${esc(t(titleKey, { name }))}</h1>${followable ? '<div class="follow-box" data-follow></div>' : ''}</div>`
     + `<div class="sortbar">${sortField(current, 'data-list-sort', keys)}</div>`
     + (items.length
