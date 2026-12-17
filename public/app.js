@@ -5,6 +5,7 @@ import { renderInvite, renderLogin } from './pages/auth.js';
 import { pageBook, stopBook } from './pages/book.js';
 import { pageDiscover, pageList, pageRow, pageSearch } from './pages/catalog.js';
 import { pageLists } from './pages/lists.js';
+import { pageLibrarySeries } from './pages/library.js';
 import { pageRequests, stopRequests } from './pages/requests.js';
 import { pageSettings } from './pages/settings.js';
 import { pageUsers } from './pages/users.js';
@@ -146,7 +147,8 @@ async function route() {
     else if ((m = h.match(/^\/book\/([A-Z0-9]{10})$/))) { setActive(''); await pageBook(m[1]); }
     else if (h.startsWith('/invite/')) { toastSignedIn(); location.hash = '#/'; }
     else if (h === '/requests') { setActive('requests'); await pageRequests(); }
-    else if (h === '/lists') { setActive('lists'); await pageLists(); }
+    else if ((m = h.match(/^\/lists(?:\?(.*))?$/))) { setActive('lists'); await pageLists(new URLSearchParams(m[1] || '').get('tab') || 'follows'); }
+    else if ((m = h.match(/^\/library-series\?(.*)$/))) { setActive('lists'); await pageLibrarySeries(new URLSearchParams(m[1]).get('key') || ''); }
     else if (h === '/users' && isAdmin()) { setActive('users'); await pageUsers(); }
     else if ((m = h.match(/^\/settings(?:\/(\w+))?$/)) && isAdmin()) { setActive('settings'); await pageSettings(m[1]); }
     else location.hash = '#/';

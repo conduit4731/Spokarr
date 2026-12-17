@@ -559,3 +559,15 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 .about-list dd a:hover { color: #fff; text-decoration-color: var(--accent); }
 .about-list dd small { display: block; margin-top: 4px; }
 @media (max-width: 640px) { .about-list > div { grid-template-columns: 1fr; } .about-hero { padding: 18px 16px; } }
+
+/* Fork: series like Audiobookshelf - a stack of covers per series, the part number on each cover */
+.seq-badge { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 800; color: #fff; background: rgba(13,18,32,.78); border: 1px solid rgba(255,255,255,.12); font-variant-numeric: tabular-nums; }
+.series-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 24px 18px; }
+.series-card { display: block; min-width: 0; }
+.series-stack { position: relative; aspect-ratio: 1.6; border-radius: 12px; overflow: hidden; background: var(--panel-2); outline: 1px solid rgba(255,255,255,.07); outline-offset: -1px; transition: transform .18s ease, outline-color .18s; }
+.series-card:hover .series-stack { transform: translateY(-3px); outline-color: rgba(129, 140, 248, .7); }
+.series-stack img { position: absolute; top: 0; height: 100%; aspect-ratio: 1; object-fit: cover; left: calc(var(--i) * 20%); box-shadow: -8px 0 16px -6px rgba(0,0,0,.8); }
+.series-stack img:first-child { box-shadow: none; }
+.series-count, .series-new { position: absolute; top: 8px; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 800; color: #fff; background: rgba(13,18,32,.78); border: 1px solid rgba(255,255,255,.12); }
+.series-count { right: 8px; }
+.series-new { left: 8px; background: var(--amber); color: #3a2300; }

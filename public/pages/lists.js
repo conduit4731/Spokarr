@@ -2,17 +2,24 @@
 import { t } from '../i18n.js';
 import { api, busy, card, date, del, empty, errText, esc, icon, post, since, toast, view } from '../lib.js';
 import { can } from '../session.js';
+import { libraryTab } from './library.js';
+
+// fork: the page in tabs - followed, reading lists, the Audiobookshelf library
+const TABS = ['follows', 'reading', 'library'];
+const tabBar = (tab) => `<nav class="tabs">${TABS.map((k) => `<a href="#/lists${k === 'follows' ? '' : '?tab=' + k}" class="${k === tab ? 'on' : ''}">${esc(t('lists.tab.' + k))}</a>`).join('')}</nav>`;
 
 const put = (path, body) => api(path, { method: 'PUT', body: JSON.stringify(body) });
 // reload the page a little later, but only if the user is still on it (#277)
 const reloadLater = (ms) => {
   const here = location.hash;
-  setTimeout(() => { if (location.hash === here) pageLists(); }, ms);
+  setTimeout(() => { if (location.hash === here) pageLists(new URLSearchParams(here.split('?')[1] || '').get('tab') || 'follows'); }, ms);
 };
 
-export async function pageLists() {
+export async function pageLists(tab = 'follows') {
   const v = view();
-  v.innerHTML = `<h1 class="page-title">${esc(t('lists.title'))}</h1><div class="skel skel-card"></div>`;
+  if (!TABS.includes(tab)) tab = 'follows';
+  v.innerHTML = `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}<div class="skel skel-card"></div>`;
+  if (tab === 'library') return libraryTab(v, `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}`);
   const [follows, lists] = await Promise.all([api('/api/me/follows'), api('/api/me/lists')]);
   const s = lists.settings;
   const mayRequest = can('request');
@@ -25,13 +32,15 @@ export async function pageLists() {
         </div>`).join('')}</div>`
     : `<p class="muted">${esc(t('lists.noFollows'))}</p>`;
   const hc = s.hardcover;
-  v.innerHTML = `
-    <h1 class="page-title">${esc(t('lists.title'))}</h1>
+  const followsTab = `
     <section class="panel lists-card">
       <h2>${esc(t('lists.following'))}</h2>
       <p class="muted">${esc(t('lists.followingHint'))}</p>
       ${followRows}
-    </section>
+    </section>`;
+  v.innerHTML = `
+    <h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}
+    ${tab === 'follows' ? followsTab : `
     <section class="panel lists-card">
       <h2>${esc(t('lists.reading'))}</h2>
       <p class="muted">${esc(t('lists.readingHint'))}</p>
@@ -64,7 +73,7 @@ export async function pageLists() {
         <a class="btn btn-sm btn-ghost" href="#/search?q=${encodeURIComponent(x.title + ' ' + x.author)}">${icon.search}</a>
         <button class="icon-btn" data-remove title="${esc(t('lists.remove'))}" aria-label="${esc(t('lists.remove'))}">${icon.trash}</button></li>`).join('')}</ul>
     </details>` : ''}
-    ${!follows.length && !lists.matched.length && !lists.open.length ? empty(icon.list, t('lists.empty')) : ''}`;
+    ${!lists.matched.length && !lists.open.length ? empty(icon.list, t('lists.empty')) : ''}`}`;
 
   v.querySelectorAll('.follow-item').forEach((row) => {
     const id = row.dataset.id;
@@ -83,14 +92,14 @@ export async function pageLists() {
     e.preventDefault();
     const f = e.currentTarget;
     busy(f.querySelector('[type=submit]'), async () => {
-      try { await put('/api/me/lists', { hardcoverToken: f.token.value }); toast(t('lists.connected'), 'ok'); pageLists(); } catch (err) { toast(errText(err), 'err'); }
+      try { await put('/api/me/lists', { hardcoverToken: f.token.value }); toast(t('lists.connected'), 'ok'); pageLists(tab); } catch (err) { toast(errText(err), 'err'); }
     });
   });
   v.querySelector('[data-hc-sync]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    try { await post('/api/me/lists/hardcover/sync'); toast(t('lists.synced'), 'ok'); reloadLater(2500); } catch (err) { toast(errText(err), 'err'); pageLists(); }
+    try { await post('/api/me/lists/hardcover/sync'); toast(t('lists.synced'), 'ok'); reloadLater(2500); } catch (err) { toast(errText(err), 'err'); pageLists(tab); }
   }));
   v.querySelector('[data-hc-off]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    try { await put('/api/me/lists', { hardcoverToken: '' }); pageLists(); } catch (err) { toast(errText(err), 'err'); }
+    try { await put('/api/me/lists', { hardcoverToken: '' }); pageLists(tab); } catch (err) { toast(errText(err), 'err'); }
   }));
   v.querySelector('[data-gr-file]')?.addEventListener('change', async (e) => {
     const file = e.target.files[0];

@@ -5,7 +5,7 @@ import fss from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flushLog } from './src/util.mjs';
-import { absEnabled, absLibraries, absStatus, absUsers } from './src/abs.mjs';
+import { absCover, absEnabled, absLibraries, absStatus, absUsers } from './src/abs.mjs';
 import { browseGenre, categoryIndex, contentLanguage, discoverRow, discoverRows, genreNames, LIST_SORTS, listBy, REGIONS, searchAudible, SORTS } from './src/audible.mjs';
 import { can, endSessionsOf, login, logout, publicUser, sessionUser, setupRequired, ssoLogin } from './src/auth.mjs';
 import { oidcEnabled, oidcFinish, oidcStart, testOidc } from './src/oidc.mjs';
@@ -21,6 +21,7 @@ import { testChaptarr } from './src/chaptarr.mjs';
 import { createInvite, deleteInvite, inviteInfo, publicInvite, redeemInvite } from './src/invites.mjs';
 import { availableUpdate, checkUpdateNow, latestRelease, startUpdateCheck } from './src/update.mjs';
 import { testNzbget } from './src/nzbget.mjs';
+import { librarySeries } from './src/library.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
 import { testSab } from './src/sab.mjs';
 import { DEFAULT_PERMISSIONS, LIBRARY_DIR, loadState, save, state } from './src/store.mjs';
@@ -352,6 +353,9 @@ route('GET', '/api/logs/download', ADMIN, ({ res, url }) => {
 
 // ---------- Following and reading lists (per person) ----------
 route('GET', '/api/me/follows', USER, ({ user }) => followsOf(user));
+// fork: the library's series (Lists → Library) and their covers
+route('GET', '/api/me/library', USER, ({ user }) => librarySeries(user));
+route('GET', /^\/api\/library\/cover\/([\w-]+)$/, USER, ({ m, res }) => absCover(m[1], res));
 route('POST', '/api/me/follows', USER, ({ user, body }) => follow(user, body));
 route('DELETE', /^\/api\/me\/follows\/([a-z0-9]+)$/, USER, async ({ m, user }) => { await unfollow(user, m[1]); return { ok: true }; });
 route('GET', '/api/me/rows', USER, async ({ user }) => {

@@ -122,7 +122,7 @@ export function card(b, inSeries = '') {
   return `<a class="card" href="#/book/${b.asin}" title="${esc(b.title)}">
     <div class="cover-box">
       <img class="cover" src="${esc(coverOf(b))}" alt="" loading="lazy">
-      ${badge(b.status)}
+      ${badge(b.status)}${want && series?.seq ? `<span class="seq-badge">#${esc(series.seq)}</span>` : ''}
       <div class="overlay"><b>${esc(b.title)}</b><small>${esc(b.authors?.[0] || '')}${b.narrators?.length ? ' · ' + esc(b.narrators[0]) : ''}</small>${series ? `<small>${esc(series.title)}${series.seq ? ' #' + esc(series.seq) : ''}</small>` : ''}</div>
     </div>
     <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.authors?.join(', ') || '')}</div>${b.minutes ? `<div class="d">${esc(duration(b.minutes))}</div>` : ''}</div>

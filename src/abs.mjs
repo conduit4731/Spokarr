@@ -151,6 +151,14 @@ export function parseSeriesNames(value) {
   }).filter((x) => x.name);
 }
 
+/** Fork: the cover of a library item, passed through so the browser needs no way to Audiobookshelf. */
+export async function absCover(id, res) {
+  const r = await fetch(`${cfg().url}/api/items/${encodeURIComponent(id)}/cover?width=400`, { headers: { Authorization: `Bearer ${cfg().apiKey}` }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) { res.writeHead(r.status === 404 ? 404 : 502, { 'Cache-Control': 'no-store' }); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
+  res.end(Buffer.from(await r.arrayBuffer()));
+}
+
 /** Whether Audiobookshelf has answered with the list of the library set up now (it may be minutes old). */
 export const absListKnown = () => lastGood?.from === source();
 
@@ -178,6 +186,7 @@ function loadItems(from) {
         author: norm(firstAuthor(i.media?.metadata?.authorName) || i.media?.metadata?.authors?.[0]?.name || authorFromPath(i.path)),
         // fork: what "follow the library" needs - every author and series with the part number
         authors: String(i.media?.metadata?.authorName || '').split(/\s*,\s*/).filter(Boolean),
+        title: i.media?.metadata?.title || '',
         series: parseSeriesNames(i.media?.metadata?.seriesName),
       }));
       // an answer for a library that is no longer configured does not replace the current one's
