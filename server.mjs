@@ -5,7 +5,7 @@ import fss from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flushLog } from './src/util.mjs';
-import { absCover, absEnabled, absLibraries, absStatus, absUsers } from './src/abs.mjs';
+import { absCover, absEnabled, absItems, absLibraries, absStatus, absUsers } from './src/abs.mjs';
 import { browseGenre, categoryIndex, contentLanguage, discoverRow, discoverRows, genreNames, getBook, LIST_SORTS, listBy, REGIONS, searchAudible, SORTS } from './src/audible.mjs';
 import { can, endSessionsOf, login, logout, publicUser, sessionUser, setupRequired, ssoLogin } from './src/auth.mjs';
 import { oidcEnabled, oidcFinish, oidcStart, testOidc } from './src/oidc.mjs';
