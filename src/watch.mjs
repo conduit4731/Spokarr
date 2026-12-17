@@ -4,6 +4,7 @@
 import { absEnabled, absItems } from './abs.mjs';
 import { autoKind, libraryIndex as librarySeriesIndex, seriesKindOf } from './library.mjs';
 import { checkRadioSeries, runRadioPlays } from './radioplay.mjs';
+import { runCatalogs } from './publisher.mjs';
 import { contentLanguage, getBook, listBy, searchAudible } from './audible.mjs';
 import { matchScore } from './chaptarr.mjs';
 import { notify as sendNotification } from './notify.mjs';
@@ -602,6 +603,7 @@ export async function runWatchJobs() {
     }
     await save.follows();
     await syncLibraryFollows().catch((e) => log('Following the library failed:', e.message));
+    await runCatalogs(async (key) => (await librarySeriesIndex()).get(key)).catch((e) => log('Publisher lists failed:', e.message));
     await runRadioPlays(async (key) => (await librarySeriesIndex()).get(key)).then(() => save.follows()).catch((e) => log('Radio plays failed:', e.message));
     for (const u of state.users) {
       const hc = u.lists?.hardcover;

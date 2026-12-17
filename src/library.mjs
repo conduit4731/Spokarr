@@ -3,7 +3,22 @@ import { absItems } from './abs.mjs';
 import path from 'node:path';
 import { LIBRARY_DIR, state } from './store.mjs';
 import { safeName, seriesKey } from './util.mjs';
-import { gapsOf, lastRadioCheck, ownedEpisodes } from './radioplay.mjs';
+import { gapsOf, has, lastRadioCheck, ownedEpisodes } from './radioplay.mjs';
+import { lastCatalog } from './publisher.mjs';
+
+/** What the publisher's list adds: episodes out after the highest one owned, and those still to come */
+function publisherView(key, owned) {
+  const url = state.settings.general.radioSources?.[key] || '';
+  const c = url && lastCatalog(key);
+  if (!c) return { url, checkedAt: null, newer: [], coming: [] };
+  const today = new Date().toISOString().slice(0, 10);
+  const max = Math.max(0, ...[...owned].map(Number));
+  return {
+    url, checkedAt: c.checkedAt, count: c.episodes.length,
+    newer: c.episodes.filter((e) => Number(e.n) > max && !has(owned, e.n) && (!e.date || e.date <= today)),
+    coming: c.episodes.filter((e) => e.date && e.date > today && !has(owned, e.n)),
+  };
+}
 
 // the folder of a library item under the library folder, as parts: ["Murder Tales", "Murder Tales"]
 const folderOf = (itemPath) => {
@@ -51,7 +66,8 @@ export async function librarySeries(user) {
       const f = follows.find((x) => x.kind === 'radio' && x.libraryKey === s.key);
       const check = lastRadioCheck(s.key) || f?.lastCheck || null;
       const missing = (check?.missing || []).filter((m) => m.state !== 'grabbed' || f);
-      return { ...base, followName: f ? s.name : '', newCount: missing.length, missing, checkedAt: check?.checkedAt || null, gaps: gapsOf(await ownedEpisodes(s.dir)) };
+      const owned = await ownedEpisodes(s.dir);
+      return { ...base, followName: f ? s.name : '', newCount: missing.length, missing, checkedAt: check?.checkedAt || null, gaps: gapsOf(owned), publisher: publisherView(s.key, owned) };
     }
     const f = follows.find((x) => x.kind === 'series' && (x.libraryKey === s.key || seriesKey(x.name) === s.key));
     // the parts not in the library yet, in part order like the series page on Audible

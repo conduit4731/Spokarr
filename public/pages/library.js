@@ -70,6 +70,8 @@ export async function pageLibrarySeries(key) {
   const reload = async () => { cache = null; await pageLibrarySeries(key); };
   // radio play or audiobook: guessed from the folders, set here by hand
   const kindSwitch = isAdmin() ? `<div class="kind-switch"><span class="muted">${esc(t('library.kind'))}</span><div class="tabs" role="group" aria-label="${esc(t('library.kind'))}">${['book', 'radio'].map((k) => `<a href="#" data-kind="${k}" class="${s.kind === k ? 'on' : ''}">${esc(t('library.kindAs.' + k))}</a>`).join('')}</div><small class="muted">${esc(t('library.kindHint'))}</small></div>` : '';
+  const pub = s.publisher;
+  const epLine = (e) => `<li><span><b>${esc(t('library.episode', { n: e.n }))}</b> · ${esc(e.title)}</span>${e.date ? `<small class="muted">${esc(t('library.publisherDate', { d: date(e.date) }))}</small>` : ''}</li>`;
   const radioPart = radio ? `
     <section class="panel lists-card">
       <h2>${esc(t('library.episodes'))}</h2>
@@ -77,6 +79,10 @@ export async function pageLibrarySeries(key) {
       ${s.missing?.length ? `<ul class="open-list">${s.missing.map((m) => `<li><span>${icon[STATE_ICON[m.state]] || ''}<b>${esc(t('library.episode', { n: m.n }))}</b> · ${esc(m.title)}</span><small class="muted">${esc(t('library.state.' + m.state))}</small></li>`).join('')}</ul>`
         : `<p class="muted">${esc(s.checkedAt ? t('library.nothingFound') : t('library.notSearched'))}</p>`}
       ${s.checkedAt ? `<p class="muted"><small>${esc(t('library.checkedAt', { d: date(s.checkedAt) }))}</small></p>` : ''}
+      ${pub?.newer?.length ? `<h3>${esc(t('library.publisherNew'))}</h3><ul class="open-list">${pub.newer.map(epLine).join('')}</ul>` : ''}
+      ${pub?.coming?.length ? `<h3>${esc(t('library.publisherComing'))}</h3><ul class="open-list">${pub.coming.map(epLine).join('')}</ul>` : ''}
+      ${pub?.checkedAt && !pub.newer.length && !pub.coming.length ? `<p class="muted">${esc(t('library.publisherNone', { n: pub.count }))}</p>` : ''}
+      ${isAdmin() ? `<form class="field" data-publisher><span>${esc(t('library.publisher'))}</span><div class="btn-row"><input type="url" name="url" value="${esc(pub?.url || '')}" placeholder="https://shop.holysoft.de/serien/…"><button class="btn btn-sm btn-ghost">${esc(t('settings.save'))}</button></div><small>${esc(t('library.publisherHint'))}</small></form>` : ''}
       ${isAdmin() ? `<div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button></div>` : ''}
     </section>` : '';
   v.innerHTML = `<p><a class="muted" href="#/lists">← ${esc(t('lists.tab.library'))}</a></p>
@@ -105,6 +111,16 @@ export async function pageLibrarySeries(key) {
   v.querySelector('[data-search]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try { await api('/api/me/library/radio', { method: 'POST', body: JSON.stringify({ key, grab: !!s.followName }) }); await reload(); } catch (err) { toast(errText(err), 'err'); }
   }));
+  v.querySelector('[data-publisher]')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy(e.currentTarget.querySelector('button'), async () => {
+      try {
+        const r = await api('/api/me/library/source', { method: 'PUT', body: JSON.stringify({ key, url: e.target.url.value.trim() }) });
+        if (r.url) toast(t('library.publisherSaved', { n: r.episodes.length }), 'ok');
+        await reload();
+      } catch (err) { toast(errText(err), 'err'); }
+    });
+  });
   v.querySelector('[data-follow-series]')?.addEventListener('change', async (e) => {
     const box = e.currentTarget, on = box.checked;
     box.disabled = true;

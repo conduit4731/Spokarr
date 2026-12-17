@@ -7,6 +7,7 @@ import path from 'node:path';
 import { sab } from './sab.mjs';
 import { DATA_DIR, LIBRARY_DIR, state } from './store.mjs';
 import { fetchJson, log, trimUrl } from './util.mjs';
+import { lastCatalog } from './publisher.mjs';
 
 export const RADIO_CATEGORY = 'audiobooks';
 const TRIED = path.join(DATA_DIR, 'versucht.txt'); // "Series|Nr|Release", the gap finder's file
@@ -61,7 +62,7 @@ export async function ownedEpisodes(dir) {
   return new Set(names.map((x) => x.match(/^0*(\d+(\.\d+)?)( |$)/)?.[1]).filter(Boolean));
 }
 // a whole number counts as there when N or N.x is
-const has = (owned, n) => owned.has(n) || (!n.includes('.') && [...owned].some((x) => x.startsWith(n + '.')));
+export const has = (owned, n) => owned.has(n) || (!n.includes('.') && [...owned].some((x) => x.startsWith(n + '.')));
 
 /** Gaps in the numbering: the numbers below the highest that the folder lacks */
 export function gapsOf(owned) {
@@ -128,10 +129,13 @@ async function searchRadioSeries({ key: k, name, dir }, { grab = false, budget =
   const series = dir[dir.length - 1] || name;
   const raw = [];
   // "Outer Space" alone finds mostly music, "Der Sohn des Hades" with the article nothing
-  for (const q of [...new Set([series, `${series} Folge`, series.replace(/^(Der|Die|Das) /, '')])]) raw.push(...await prowlarr(q));
+  const owned = await ownedEpisodes(dir);
+  // episodes the publisher lists as out but the library lacks: asked for by number, the newest 5
+  const today = new Date().toISOString().slice(0, 10);
+  const due = (lastCatalog(k)?.episodes || []).filter((e) => !has(owned, e.n) && (!e.date || e.date <= today)).slice(-5).map((e) => `${series} ${e.n}`);
+  for (const q of [...new Set([series, `${series} Folge`, series.replace(/^(Der|Die|Das) /, ''), ...due])]) raw.push(...await prowlarr(q));
   const unique = [...new Map(raw.map((r) => [r.guid || r.downloadUrl, r])).values()];
   const tried = await readTried();
-  const owned = await ownedEpisodes(dir);
   const loading = await inSab(series).catch(() => new Set());
   const missing = [];
   let grabbed = 0;

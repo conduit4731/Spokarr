@@ -25,6 +25,7 @@ import { librarySeries } from './src/library.mjs';
 import { followLibrarySeries, setSeriesKind, waitForTranslation } from './src/watch.mjs';
 import { libraryIndex } from './src/library.mjs';
 import { checkRadioSeries } from './src/radioplay.mjs';
+import { publisherOf, refreshCatalog } from './src/publisher.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
 import { testSab } from './src/sab.mjs';
 import { DEFAULT_PERMISSIONS, LIBRARY_DIR, loadState, save, state } from './src/store.mjs';
@@ -369,6 +370,18 @@ route('POST', '/api/me/library/radio', ADMIN, async ({ body }) => {
   const s = (await libraryIndex()).get(String(body.key || ''));
   if (!s) throw new UserError('not_found', {}, 404);
   return checkRadioSeries(s, { grab: body.grab === true });
+});
+// fork: the publisher's page of a radio play series (Holysoft, Contendo), read for its episode list
+route('PUT', '/api/me/library/source', ADMIN, async ({ body }) => {
+  const s = (await libraryIndex()).get(String(body.key || ''));
+  if (!s) throw new UserError('not_found', {}, 404);
+  const url = String(body.url || '').trim();
+  if (url && !publisherOf(url)) throw new UserError('invalid_publisher');
+  const g = state.settings.general;
+  g.radioSources = { ...(g.radioSources || {}) };
+  if (url) g.radioSources[s.key] = url; else delete g.radioSources[s.key];
+  await save.settings();
+  return (await refreshCatalog(s.key, s.dir[s.dir.length - 1] || s.name)) || { url: '' };
 });
 route('PUT', '/api/me/library/follow', USER, ({ user, body }) => followLibrarySeries(user, String(body.key || ''), body.on === true));
 route('GET', /^\/api\/library\/cover\/([\w-]+)$/, USER, ({ m, res }) => absCover(m[1], res));
