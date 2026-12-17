@@ -174,6 +174,7 @@ export function listSettings(user) {
     auto: !!l.auto,
     hardcover: { connected: !!l.hardcover?.token, syncedAt: l.hardcover?.syncedAt || null, error: l.hardcover?.error || null, errorParams: (l.hardcover?.error && l.hardcover?.errorParams) || null, count: listOf(user).filter((x) => x.source === 'hardcover').length },
     goodreads: { importedAt: l.goodreads?.importedAt || null, count: listOf(user).filter((x) => x.source === 'goodreads').length },
+    storygraph: { importedAt: l.storygraph?.importedAt || null, count: listOf(user).filter((x) => x.source === 'storygraph').length },
   };
 }
 
@@ -204,17 +205,17 @@ function addToList(user, source, rows) {
  * Goodreads export (My Books → Import and export → Export library). The browser reads the CSV and
  * sends the "to-read" rows only. Goodreads no longer serves shelf RSS feeds, so this is a one-off import.
  */
-export async function importGoodreads(user, rows) {
+export async function importGoodreads(user, rows, source = 'goodreads') { // fork: 'storygraph' too, same rows
   if (!Array.isArray(rows)) throw new UserError('list_invalid');
   if (rows.length > 3000) throw new UserError('too_large', {}, 413);
-  const { added, keep } = addToList(user, 'goodreads', rows);
+  const { added, keep } = addToList(user, source, rows);
   // an export is the whole "to-read" shelf: books no longer on it leave the list, as with Hardcover. An
   // export without a single usable row is not taken as "the shelf is empty" (wrong file, failed parse).
-  if (keep.size) state.lists = state.lists.filter((x) => !(x.userId === user.id && x.source === 'goodreads' && !keep.has(x.extId)));
-  user.lists = { ...user.lists, goodreads: { importedAt: new Date().toISOString() } };
+  if (keep.size) state.lists = state.lists.filter((x) => !(x.userId === user.id && x.source === source && !keep.has(x.extId)));
+  user.lists = { ...user.lists, [source]: { importedAt: new Date().toISOString() } };
   await Promise.all([save.lists(), save.users()]);
   resolveSoon();
-  return { added, total: listOf(user).filter((x) => x.source === 'goodreads').length };
+  return { added, total: listOf(user).filter((x) => x.source === source).length };
 }
 
 const HARDCOVER = 'https://api.hardcover.app/v1/graphql';
@@ -341,6 +342,42 @@ function resolveSoon() {
   resolveTimer = setTimeout(() => resolveLists().catch((e) => log('Reading list matching failed:', e.message)), 1000);
 }
 
+// ---------- Fork: waiting for the translation ----------
+
+const WAITING_AGAIN = 24 * HOUR;
+const otherLanguage = (b) => !!(b.language && contentLanguage() && b.language.toLowerCase() !== contentLanguage().toLowerCase());
+
+/**
+ * The content-language edition of a book only out in another language yet. Titles differ between
+ * languages ("Morning Star" / "Tag der Entscheidung"), so it is the same author's book with the same
+ * part number in a series - in the same series by name, or else the only such part among the author's books.
+ * shortcut: a book outside any series is matched by its title only, so a translated title is not found;
+ * mark such a book by hand once its translation is out.
+ */
+export async function findTranslation(original) {
+  const author = original.authors?.[0];
+  const part = (original.series || []).find((s) => s.seq);
+  if (!author) return null;
+  if (!part) return (await findAudiobook(original.title, author).catch(() => null)) || null;
+  const seq = parseFloat(String(part.seq).replace(',', '.'));
+  const mine = (await listBy('author', author, { limit: 50, sort: 'new' })).filter((b) => !otherLanguage(b));
+  const same = (b, byName) => (b.series || []).some((s) => parseFloat(String(s.seq).replace(',', '.')) === seq && (!byName || seriesKey(s.title) === seriesKey(part.title)));
+  const named = mine.filter((b) => same(b, true));
+  if (named.length) return named[0];
+  const any = mine.filter((b) => same(b, false));
+  return any.length === 1 ? any[0] : null;
+}
+
+/** Marks a book of another language: its translation is looked for daily and joins the reading list. */
+export async function waitForTranslation(user, book) {
+  if (!book?.asin) throw new UserError('list_invalid');
+  if (state.lists.some((x) => x.userId === user.id && (x.waiting?.asin === book.asin || x.asin === book.asin))) return { ok: true };
+  state.lists.push({ id: randomId(4), userId: user.id, source: 'manual', extId: 'wait:' + book.asin, title: book.title, author: book.authors?.[0] || '', isbn: '', asin: null, book: null, waiting: slim(book), checkedAt: null, addedAt: new Date().toISOString() });
+  await save.lists();
+  resolveSoon();
+  return { ok: true };
+}
+
 /** Matches open list entries to Audible and requests them for people who want that */
 export async function resolveLists(max = 40) {
   if (resolving) return;
@@ -348,12 +385,15 @@ export async function resolveLists(max = 40) {
   const autoDone = new Map();
   try {
     const now = Date.now();
-    const open = state.lists.filter((x) => !x.asin && (!x.checkedAt || now - Date.parse(x.checkedAt) > NO_MATCH_AGAIN)).slice(0, max);
+    const open = state.lists.filter((x) => !x.asin && (!x.checkedAt || now - Date.parse(x.checkedAt) > (x.waiting ? WAITING_AGAIN : NO_MATCH_AGAIN))).slice(0, max);
     for (const x of open) {
       try {
-        const b = await findAudiobook(x.title, x.author);
+        const b = x.waiting ? await findTranslation(x.waiting) : await findAudiobook(x.title, x.author);
         x.checkedAt = new Date().toISOString();
-        if (b) { x.asin = b.asin; x.book = slim(b); }
+        // fork: only another language's edition is out (the English one, the German not yet): remember it
+        // and look for the translation daily instead of taking the wrong language
+        if (b && !x.waiting && otherLanguage(b)) { x.waiting = slim(b); continue; }
+        if (b) { x.asin = b.asin; x.book = slim(b); if (x.waiting) { x.translatedAt = x.checkedAt; delete x.waiting; } }
       } catch (e) { log('Audible lookup failed:', x.title, e.message); break; }
     }
     // automatic requests for matched books nobody has asked for yet

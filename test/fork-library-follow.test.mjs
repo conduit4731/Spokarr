@@ -14,8 +14,8 @@ await loadState();
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 Object.assign(state.settings.abs, { url: 'http://abs.test', apiKey: 'k', libraryId: 'lib1' });
 
-const product = (asin, title, { series, seq, author = 'Graham McNeill', narrator = 'Tom Jacobs', release = '2020-01-01' } = {}) => ({
-  asin, title, language: 'english', authors: [{ name: author }], narrators: [{ name: narrator }], release_date: release,
+const product = (asin, title, { series, seq, author = 'Graham McNeill', narrator = 'Tom Jacobs', release = '2020-01-01', language = 'english' } = {}) => ({
+  asin, title, language, authors: [{ name: author }], narrators: [{ name: narrator }], release_date: release,
   ...(series ? { series: [{ title: series, sequence: String(seq) }] } : {}),
 });
 const CATALOG = [
@@ -128,4 +128,48 @@ test("a library series is followed under Audible's name and numbering, read from
   uncache('list:');
   await runWatchJobs();
   assert.deepEqual(state.follows.find((x) => x.id === f.id).found.map((b) => b.asin), ['B0DUNE5']);
+});
+
+test('a list book only out in English waits for the German edition, found by series part, not title', async () => {
+  state.settings.general.contentLanguage = 'german';
+  CATALOG.push(product('B0MSTAR', 'Morning Star', { series: 'Red Rising', seq: 3, author: 'Pierce Brown' }));
+  const reader = { id: 'u3', username: 'sg', role: 'user', permissions: { request: true } };
+  state.users.push(reader);
+  const { importGoodreads, resolveLists } = await import('../src/watch.mjs');
+  await importGoodreads(reader, [{ id: 'sg:1', title: 'Morning Star', author: 'Pierce Brown' }], 'storygraph');
+  uncache('');
+  await resolveLists();
+  const x = state.lists.find((y) => y.userId === reader.id);
+  assert.equal(x.asin, null);
+  assert.equal(x.waiting?.asin, 'B0MSTAR');
+
+  // the German edition comes out under another title
+  CATALOG.push(product('B0TAGDE', 'Tag der Entscheidung', { series: 'Red Rising', seq: 3, author: 'Pierce Brown', language: 'german' }));
+  x.checkedAt = new Date(Date.now() - 2 * 86400e3).toISOString();
+  uncache('');
+  await resolveLists();
+  assert.equal(x.asin, 'B0TAGDE');
+  assert.equal(x.waiting, undefined);
+  state.settings.general.contentLanguage = '';
+});
+
+test('StoryGraph export rows: to-read and currently reading, first author', async () => {
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'spokarr-sg-'));
+  fs.mkdirSync(path.join(sandbox, 'pages'));
+  fs.writeFileSync(path.join(sandbox, 'package.json'), '{"type":"module"}');
+  fs.writeFileSync(path.join(sandbox, 'i18n.js'), 'export const t = (k) => k;');
+  fs.writeFileSync(path.join(sandbox, 'session.js'), 'export const can = () => true;');
+  fs.writeFileSync(path.join(sandbox, 'lib.js'), "export const api = 0, busy = 0, card = 0, date = 0, del = 0, empty = 0, errText = 0, esc = 0, icon = {}, post = 0, since = 0, toast = 0, view = 0;");
+  fs.writeFileSync(path.join(sandbox, 'pages/library.js'), 'export const libraryTab = 0;');
+  fs.copyFileSync(new URL('../public/pages/lists.js', import.meta.url), path.join(sandbox, 'pages/lists.js'));
+  const { storygraphRows } = await import(path.join(sandbox, 'pages/lists.js'));
+  const csv = 'Title,Authors,Contributors,ISBN/UID,Format,Read Status\n'
+    + 'Morning Star,"Pierce Brown, Someone",,9780345539847,audio,to-read\n'
+    + 'Done Book,Ann,,123,audio,read\n'
+    + 'Now,Bob,,,digital,currently-reading\n';
+  assert.deepEqual(storygraphRows(csv), [
+    { id: 'sg:9780345539847', title: 'Morning Star', author: 'Pierce Brown', isbn: '9780345539847' },
+    { id: undefined, title: 'Now', author: 'Bob', isbn: '' },
+  ]);
+  fs.rmSync(sandbox, { recursive: true, force: true });
 });

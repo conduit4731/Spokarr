@@ -63,10 +63,19 @@ export async function pageLists(tab = 'follows') {
           ${s.goodreads.importedAt ? `<p>${icon.check} ${esc(t('lists.goodreadsOn', { n: s.goodreads.count, d: date(s.goodreads.importedAt) }))}</p>` : ''}
           <label class="btn btn-sm btn-ghost file-btn">${icon.import}${esc(t('lists.importCsv'))}<input type="file" accept=".csv,text/csv" data-gr-file hidden></label>
         </div>
+        <div class="source">
+          <h3>StoryGraph</h3>
+          <p class="muted">${esc(t('lists.storygraphHint'))}</p>
+          ${s.storygraph?.importedAt ? `<p>${icon.check} ${esc(t('lists.goodreadsOn', { n: s.storygraph.count, d: date(s.storygraph.importedAt) }))}</p>` : ''}
+          <label class="btn btn-sm btn-ghost file-btn">${icon.import}${esc(t('lists.importCsv'))}<input type="file" accept=".csv,text/csv" data-sg-file hidden></label>
+        </div>
       </div>
     </section>
     ${lists.matched.length ? `<section class="row"><div class="row-head"><h2>${esc(t('lists.matched'))}<span class="row-count">${lists.matched.length}</span></h2></div>
       <div class="grid">${lists.matched.map(card).join('')}</div></section>` : ''}
+    ${lists.waiting?.length ? `<section class="row"><div class="row-head"><h2>${esc(t('wait.title'))}<span class="row-count">${lists.waiting.length}</span></h2></div>
+      <p class="muted">${esc(t('wait.hint'))}</p>
+      <div class="grid">${lists.waiting.map((b) => `<div class="wait-item" data-entry="${esc(b.listId)}">${card(b)}<button class="btn btn-sm btn-ghost" data-remove>${icon.trash}${esc(t('lists.remove'))}</button></div>`).join('')}</div></section>` : ''}
     ${lists.open.length ? `<details class="panel lists-card"><summary>${esc(t('lists.open', { n: lists.open.length }))}</summary>
       <p class="muted">${esc(t('lists.openHint'))}</p>
       <ul class="open-list">${lists.open.map((x) => `<li data-entry="${esc(x.id)}"><span><b>${esc(x.title)}</b> · ${esc(x.author)}</span>
@@ -101,17 +110,20 @@ export async function pageLists(tab = 'follows') {
   v.querySelector('[data-hc-off]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try { await put('/api/me/lists', { hardcoverToken: '' }); pageLists(tab); } catch (err) { toast(errText(err), 'err'); }
   }));
-  v.querySelector('[data-gr-file]')?.addEventListener('change', async (e) => {
+  const importCsv = (sg) => async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      const rows = goodreadsRows(await file.text());
+      const text = await file.text();
+      const rows = sg ? storygraphRows(text) : goodreadsRows(text);
       if (!rows.length) { toast(t('lists.csvEmpty'), 'err'); return; }
-      const r = await post('/api/me/lists/goodreads', { rows });
+      const r = await post(sg ? '/api/me/lists/storygraph' : '/api/me/lists/goodreads', { rows });
       toast(t('lists.imported', { n: r.added }), 'ok');
       reloadLater(3000);
     } catch (err) { toast(errText(err), 'err'); }
-  });
+  };
+  v.querySelector('[data-gr-file]')?.addEventListener('change', importCsv(false));
+  v.querySelector('[data-sg-file]')?.addEventListener('change', importCsv(true)); // fork: StoryGraph
   v.querySelectorAll('[data-entry]').forEach((li) => li.querySelector('[data-remove]').addEventListener('click', async () => {
     try { await del('/api/me/lists/' + li.dataset.entry); li.remove(); } catch (err) { toast(errText(err), 'err'); }
   }));
@@ -135,6 +147,22 @@ export function parseCsv(text) {
   }
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows.filter((r) => r.some((x) => x.trim()));
+}
+
+/**
+ * Fork: the "to-read" rows of a StoryGraph export (Manage account → Export StoryGraph library):
+ * columns Title, Authors, ISBN/UID, Read Status. Several authors are joined by ", ", the first counts.
+ */
+export function storygraphRows(text) {
+  const [head, ...rows] = parseCsv(text.replace(/^\uFEFF/, ''));
+  if (!head) return [];
+  const col = (name) => head.findIndex((h) => h.trim().toLowerCase() === name);
+  const title = col('title'); const author = col('authors'); const isbn = col('isbn/uid'); const status = col('read status');
+  if (title < 0 || author < 0) return [];
+  return rows
+    .filter((r) => status < 0 || ['to-read', 'currently-reading'].includes((r[status] || '').trim().toLowerCase()))
+    .map((r) => ({ id: isbn >= 0 && r[isbn]?.trim() ? 'sg:' + r[isbn].trim() : undefined, title: r[title], author: (r[author] || '').split(',')[0].trim(), isbn: (r[isbn] || '').replace(/[^0-9X]/gi, '') }))
+    .filter((r) => r.title && r.author);
 }
 
 /** The "to-read" rows of a Goodreads library export: id, title, author, ISBN */

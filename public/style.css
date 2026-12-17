@@ -571,3 +571,4 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 .series-count, .series-new { position: absolute; top: 8px; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 800; color: #fff; background: rgba(13,18,32,.78); border: 1px solid rgba(255,255,255,.12); }
 .series-count { right: 8px; }
 .series-new { left: 8px; background: var(--amber); color: #3a2300; }
+.wait-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

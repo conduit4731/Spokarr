@@ -79,6 +79,11 @@ function actionButtons(b) {
     out.push(`<button class="btn btn-primary" id="reqBtn">${icon.plus}${esc(t(st ? 'book.requestAgain' : 'book.request'))}</button>`);
   }
   if (can('manageRequests')) out.push(`<button class="btn btn-ghost" id="relBtn">${icon.list}${esc(t('book.releases'))}</button>`);
+  // fork: a book in another language - remember it, its translation joins the reading list once out
+  const lang = session.config?.contentLanguage;
+  if (st !== 'available' && b.language && lang && b.language.toLowerCase() !== lang.toLowerCase()) {
+    out.push(`<button class="btn btn-ghost" data-wait>${icon.plus}${esc(t('wait.mark'))}</button>`);
+  }
   return out.join('');
 }
 
@@ -153,6 +158,9 @@ function render(b) {
       refresh(b.asin);
     }
   });
+  v.querySelector('[data-wait]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    try { await post('/api/me/lists/wait', { asin: b.asin }); toast(t('wait.done'), 'ok'); e.currentTarget.disabled = true; } catch (err) { toast(errText(err), 'err'); }
+  }));
   v.querySelector('[data-approve]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     try {
       const r = await post(`/api/requests/${e.currentTarget.dataset.approve}/approve`);

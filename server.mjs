@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flushLog } from './src/util.mjs';
 import { absCover, absEnabled, absLibraries, absStatus, absUsers } from './src/abs.mjs';
-import { browseGenre, categoryIndex, contentLanguage, discoverRow, discoverRows, genreNames, LIST_SORTS, listBy, REGIONS, searchAudible, SORTS } from './src/audible.mjs';
+import { browseGenre, categoryIndex, contentLanguage, discoverRow, discoverRows, genreNames, getBook, LIST_SORTS, listBy, REGIONS, searchAudible, SORTS } from './src/audible.mjs';
 import { can, endSessionsOf, login, logout, publicUser, sessionUser, setupRequired, ssoLogin } from './src/auth.mjs';
 import { oidcEnabled, oidcFinish, oidcStart, testOidc } from './src/oidc.mjs';
 import { findReleases, testIndexer, testProwlarr } from './src/indexers.mjs';
@@ -22,6 +22,7 @@ import { createInvite, deleteInvite, inviteInfo, publicInvite, redeemInvite } fr
 import { availableUpdate, checkUpdateNow, latestRelease, startUpdateCheck } from './src/update.mjs';
 import { testNzbget } from './src/nzbget.mjs';
 import { librarySeries } from './src/library.mjs';
+import { waitForTranslation } from './src/watch.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
 import { testSab } from './src/sab.mjs';
 import { DEFAULT_PERMISSIONS, LIBRARY_DIR, loadState, save, state } from './src/store.mjs';
@@ -366,20 +367,24 @@ route('GET', '/api/me/rows', USER, async ({ user }) => {
 route('GET', '/api/me/lists', USER, async ({ user }) => {
   const entries = listOf(user).sort((a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt));
   const matched = await annotate(entries.filter((x) => x.book).map((x) => ({ ...x.book, listId: x.id, source: x.source })));
-  const open = entries.filter((x) => !x.book).map(({ id, source, title, author, checkedAt }) => ({ id, source, title, author, checkedAt }));
-  return { settings: listSettings(user), matched, open };
+  const open = entries.filter((x) => !x.book && !x.waiting).map(({ id, source, title, author, checkedAt }) => ({ id, source, title, author, checkedAt }));
+  const waiting = entries.filter((x) => x.waiting).map((x) => ({ ...x.waiting, listId: x.id, source: x.source }));
+  return { settings: listSettings(user), matched, open, waiting };
 });
 route('PUT', '/api/me/lists', USER, ({ user, body }) => setLists(user, body));
 route('POST', '/api/me/lists/hardcover/sync', USER, ({ user }) => syncHardcover(user));
 // up to 3000 rows (importGoodreads): about 1.5 MB for a big export, more than the usual limit
 route('POST', '/api/me/lists/goodreads', { ...USER, maxBody: 4e6 }, ({ user, body }) => importGoodreads(user, body.rows));
+// fork: StoryGraph export (the same rows), and "remember the translation" for a book in another language
+route('POST', '/api/me/lists/storygraph', { ...USER, maxBody: 4e6 }, ({ user, body }) => importGoodreads(user, body.rows, 'storygraph'));
+route('POST', '/api/me/lists/wait', USER, async ({ user, body }) => waitForTranslation(user, await getBook(String(body.asin || '').toUpperCase())));
 route('DELETE', /^\/api\/me\/lists\/([a-z0-9]+)$/, USER, async ({ m, user }) => { await removeFromList(user, m[1]); return { ok: true }; });
 
 // ---------- Catalog ----------
 route('GET', '/api/genres', USER, () => genreNames());
 route('GET', '/api/config', USER, () => ({
   region: state.settings.general.region, absUrl: state.settings.abs.publicUrl || state.settings.abs.url, absEnabled: absEnabled(),
-  appUrl: state.settings.general.appUrl || '',
+  appUrl: state.settings.general.appUrl || '', contentLanguage: contentLanguage(), // fork: book page, "remember the translation"
   genres: state.settings.general.discoverGenres || [], genreSort: state.settings.general.genreSort || 'popular',
 }));
 route('GET', '/api/discover', USER, async ({ url }) => {
