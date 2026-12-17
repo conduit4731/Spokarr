@@ -407,6 +407,8 @@ route('PUT', '/api/me/library/source', ADMIN, async ({ body }) => {
   await save.settings();
   return (await refreshCatalog(s.key, s.dir[s.dir.length - 1] || s.name)) || { url: '' };
 });
+route('GET', '/api/me/library/books', USER, async () => (await absItems()).filter((i) => !i.series.length)
+  .map((i) => ({ id: i.id, title: i.title, author: i.authors[0] || '', asin: i.asin })));
 route('PUT', '/api/me/library/follow', USER, ({ user, body }) => followLibrarySeries(user, String(body.key || ''), body.on === true));
 route('GET', /^\/api\/library\/cover\/([\w-]+)$/, USER, ({ m, res }) => absCover(m[1], res));
 route('POST', '/api/me/follows', USER, ({ user, body }) => follow(user, body));

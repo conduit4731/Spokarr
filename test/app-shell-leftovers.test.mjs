@@ -62,7 +62,7 @@ export const icon = new Proxy({}, { get: () => '' });`,
   'pages/book.js': 'export const pageBook = async () => {}, stopBook = () => {};',
   'pages/catalog.js': 'export const pageDiscover = async () => {}, pageList = async () => {}, pageRow = async () => {}, pageSearch = async () => {};',
   'pages/lists.js': 'export const pageLists = async () => { globalThis.fakeView.innerHTML = "lists page"; };',
-  'pages/library.js': 'export const pageLibrarySeries = async () => {}, libraryTab = async () => {};', // fork
+  'pages/library.js': 'export const pageLibrarySeries = async () => {}, libraryTab = async () => {}, booksTab = async () => {};', // fork
   'pages/requests.js': 'export const pageRequests = () => globalThis.requestsPage(); export const stopRequests = () => {};',
   'pages/settings.js': 'export const pageSettings = async () => {};',
   'pages/users.js': 'export const pageUsers = async () => {};',
@@ -159,7 +159,7 @@ test('an open dialog and the More sheet go away when the session ends', async ()
 // ---------- lists.js: reload after "Sync now" and a Goodreads import ----------
 const listsDir = sandbox({
   'i18n.js': 'export const t = (k) => k;',
-  'session.js': 'export const can = () => true;',
+  'session.js': 'export const can = () => true, isAdmin = () => false;',
   'lib.js': `
 export const api = (url) => globalThis.listsApi(url);
 export const busy = (btn, fn) => fn(), card = () => '', date = () => '', del = async () => {}, since = () => '';
@@ -169,7 +169,7 @@ export const view = () => globalThis.listsView;
 export const icon = new Proxy({}, { get: () => '' });`,
 });
 fs.copyFileSync(path.join(root, 'public/pages/lists.js'), path.join(listsDir, 'pages/lists.js'));
-fs.writeFileSync(path.join(listsDir, 'pages/library.js'), 'export const libraryTab = async () => {};'); // fork
+fs.writeFileSync(path.join(listsDir, 'pages/library.js'), 'export const libraryTab = async () => {}, booksTab = async () => {};'); // fork
 const lists = await import(path.join(listsDir, 'pages/lists.js'));
 let loads = 0;
 globalThis.listsApi = async (url) => {

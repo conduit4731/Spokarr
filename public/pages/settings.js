@@ -3,7 +3,9 @@ import { t } from '../i18n.js';
 import { api, busy, copyText, errText, esc, icon, languageName, post, put, toast, view } from '../lib.js';
 import { session } from '../session.js';
 
-const TABS = ['general', 'abs', 'downloads', 'indexers', 'notifications', 'log', 'about'];
+const TABS = ['general', 'abs', 'reading', 'downloads', 'indexers', 'notifications', 'log', 'about'];
+const head = (tab) => `<h1 class="page-title">${esc(t('settings.title'))}</h1>
+    <nav class="tabs">${TABS.map((k) => `<a href="#/settings/${k}" class="${k === tab ? 'on' : ''}">${esc(t('settings.' + k))}</a>`).join('')}</nav>`;
 const REGION_NAMES = { us: 'audible.com (US)', uk: 'audible.co.uk', ca: 'audible.ca', au: 'audible.com.au', in: 'audible.in', de: 'audible.de', fr: 'audible.fr', it: 'audible.it', es: 'audible.es', jp: 'audible.co.jp' };
 const LANGS = ['english', 'german', 'french', 'italian', 'spanish', 'japanese', 'turkish'];
 // a stored language that is not in the menu (CONTENT_LANGUAGE=dutch, polish …) stays selectable and
@@ -15,12 +17,12 @@ let genres = null;
 
 export async function pageSettings(tab = 'general') {
   if (!TABS.includes(tab)) tab = 'general';
+  if (tab === 'reading') return (await import('./lists.js')).pageLists('reading', head(tab)); // fork: the reading lists live here now
   const v = view();
   if (!data) v.innerHTML = `<h1 class="page-title">${esc(t('settings.title'))}</h1><div class="skel" style="height:320px"></div>`;
   data = await api('/api/settings');
   v.innerHTML = `
-    <h1 class="page-title">${esc(t('settings.title'))}</h1>
-    <nav class="tabs">${TABS.map((k) => `<a href="#/settings/${k}" class="${k === tab ? 'on' : ''}">${esc(t('settings.' + k))}</a>`).join('')}</nav>
+    ${head(tab)}
     <div class="settings-body">${({ general, abs, downloads, indexers, notifications, log: logTab, about })[tab]()}</div>`;
   // on a phone the tab bar scrolls sideways: the open tab is brought into view
   const openTab = v.querySelector('.tabs .on');

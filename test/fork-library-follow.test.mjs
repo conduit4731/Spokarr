@@ -158,9 +158,9 @@ test('StoryGraph export rows: to-read and currently reading, first author', asyn
   fs.mkdirSync(path.join(sandbox, 'pages'));
   fs.writeFileSync(path.join(sandbox, 'package.json'), '{"type":"module"}');
   fs.writeFileSync(path.join(sandbox, 'i18n.js'), 'export const t = (k) => k;');
-  fs.writeFileSync(path.join(sandbox, 'session.js'), 'export const can = () => true;');
+  fs.writeFileSync(path.join(sandbox, 'session.js'), 'export const can = () => true, isAdmin = () => true;');
   fs.writeFileSync(path.join(sandbox, 'lib.js'), "export const api = 0, busy = 0, card = 0, date = 0, del = 0, empty = 0, errText = 0, esc = 0, icon = {}, post = 0, since = 0, toast = 0, view = 0;");
-  fs.writeFileSync(path.join(sandbox, 'pages/library.js'), 'export const libraryTab = 0;');
+  fs.writeFileSync(path.join(sandbox, 'pages/library.js'), 'export const libraryTab = 0, booksTab = 0;');
   fs.copyFileSync(new URL('../public/pages/lists.js', import.meta.url), path.join(sandbox, 'pages/lists.js'));
   const { storygraphRows } = await import(path.join(sandbox, 'pages/lists.js'));
   const csv = 'Title,Authors,Contributors,ISBN/UID,Format,Read Status\n'

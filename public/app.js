@@ -147,7 +147,7 @@ async function route() {
     else if ((m = h.match(/^\/book\/([A-Z0-9]{10})$/))) { setActive(''); await pageBook(m[1]); }
     else if (h.startsWith('/invite/')) { toastSignedIn(); location.hash = '#/'; }
     else if (h === '/requests') { setActive('requests'); await pageRequests(); }
-    else if ((m = h.match(/^\/lists(?:\?(.*))?$/))) { setActive('lists'); await pageLists(new URLSearchParams(m[1] || '').get('tab') || 'follows'); }
+    else if ((m = h.match(/^\/lists(?:\?(.*))?$/))) { setActive('lists'); await pageLists(new URLSearchParams(m[1] || '').get('tab') || 'library'); }
     else if ((m = h.match(/^\/library-series\?(.*)$/))) { setActive('lists'); await pageLibrarySeries(new URLSearchParams(m[1]).get('key') || ''); }
     else if (h === '/users' && isAdmin()) { setActive('users'); await pageUsers(); }
     else if ((m = h.match(/^\/settings(?:\/(\w+))?$/)) && isAdmin()) { setActive('settings'); await pageSettings(m[1]); }

@@ -1,31 +1,37 @@
 // My lists: followed authors and series, reading list from Hardcover or a Goodreads export
 import { t } from '../i18n.js';
 import { api, busy, card, date, del, empty, errText, esc, icon, post, since, toast, view } from '../lib.js';
-import { can } from '../session.js';
-import { libraryTab } from './library.js';
+import { can, isAdmin } from '../session.js';
+import { booksTab, libraryTab } from './library.js';
 
-// fork: the page in tabs - the Audiobookshelf library (follow by its series) and the reading lists
-const TABS = ['library', 'reading'];
-const tabBar = (tab) => `<nav class="tabs">${TABS.map((k) => `<a href="#/lists${k === 'library' ? '' : '?tab=' + k}" class="${k === tab ? 'on' : ''}">${esc(t('lists.tab.' + k))}</a>`).join('')}</nav>`;
+// fork: the page in tabs like Audiobookshelf - its series, radio plays and standalone books. The reading lists
+// are under Settings for an admin; other users (no Settings) keep them as a tab here.
+const tabsFor = () => (isAdmin() ? ['library', 'radio', 'books'] : ['library', 'radio', 'books', 'reading']);
+let outerHead = null; // the head of Settings when the reading lists are shown there
+const tabBar = (tab) => `<nav class="tabs">${tabsFor().map((k) => `<a href="#/lists${k === 'library' ? '' : '?tab=' + k}" class="${k === tab ? 'on' : ''}">${esc(t('lists.tab.' + k))}</a>`).join('')}</nav>`;
 
 const put = (path, body) => api(path, { method: 'PUT', body: JSON.stringify(body) });
 // reload the page a little later, but only if the user is still on it (#277)
 const reloadLater = (ms) => {
   const here = location.hash;
-  setTimeout(() => { if (location.hash === here) pageLists(new URLSearchParams(here.split('?')[1] || '').get('tab') || 'library'); }, ms);
+  setTimeout(() => { if (location.hash === here) pageLists('reading', outerHead); }, ms);
 };
 
-export async function pageLists(tab = 'library') {
+export async function pageLists(tab = 'library', settingsHead = null) {
   const v = view();
-  if (!TABS.includes(tab)) tab = 'library';
-  v.innerHTML = `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}<div class="skel skel-card"></div>`;
+  outerHead = tab === 'reading' ? settingsHead : null;
+  if (!tabsFor().includes(tab) && !outerHead) tab = 'library';
+  const head = outerHead || `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}`;
+  v.innerHTML = `${head}<div class="skel skel-card"></div>`;
+  if (tab === 'radio') { await libraryTab(v, head, () => '', 'radio'); return; }
+  if (tab === 'books') { await booksTab(v, head); return; }
   const [follows, lists] = await Promise.all([api('/api/me/follows'), tab === 'library' ? null : api('/api/me/lists')]);
   if (tab === 'library') {
     // the follows that are no series of the library (authors, narrators, other series) stay listed below it
-    await libraryTab(v, `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}`, (keys) => {
+    await libraryTab(v, head, (keys) => {
       const others = follows.filter((f) => !(f.kind === 'series' && (keys.has(f.libraryKey) || keys.has(f.key))));
       return others.length ? `<section class="panel lists-card"><h2>${esc(t('lists.otherFollows'))}</h2>${followRowsOf(others)}</section>` : '';
-    });
+    }, 'book');
     bindFollows(v, follows);
     return;
   }
@@ -33,7 +39,7 @@ export async function pageLists(tab = 'library') {
   const mayRequest = can('request');
   const hc = s.hardcover;
   v.innerHTML = `
-    <h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}
+    ${head}
     <section class="panel lists-card">
       <h2>${esc(t('lists.reading'))}</h2>
       <p class="muted">${esc(t('lists.readingHint'))}</p>
@@ -84,14 +90,14 @@ export async function pageLists(tab = 'library') {
     e.preventDefault();
     const f = e.currentTarget;
     busy(f.querySelector('[type=submit]'), async () => {
-      try { await put('/api/me/lists', { hardcoverToken: f.token.value }); toast(t('lists.connected'), 'ok'); pageLists(tab); } catch (err) { toast(errText(err), 'err'); }
+      try { await put('/api/me/lists', { hardcoverToken: f.token.value }); toast(t('lists.connected'), 'ok'); pageLists(tab, outerHead); } catch (err) { toast(errText(err), 'err'); }
     });
   });
   v.querySelector('[data-hc-sync]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    try { await post('/api/me/lists/hardcover/sync'); toast(t('lists.synced'), 'ok'); reloadLater(2500); } catch (err) { toast(errText(err), 'err'); pageLists(tab); }
+    try { await post('/api/me/lists/hardcover/sync'); toast(t('lists.synced'), 'ok'); reloadLater(2500); } catch (err) { toast(errText(err), 'err'); pageLists(tab, outerHead); }
   }));
   v.querySelector('[data-hc-off]')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
-    try { await put('/api/me/lists', { hardcoverToken: '' }); pageLists(tab); } catch (err) { toast(errText(err), 'err'); }
+    try { await put('/api/me/lists', { hardcoverToken: '' }); pageLists(tab, outerHead); } catch (err) { toast(errText(err), 'err'); }
   }));
   const importCsv = (sg) => async (e) => {
     const file = e.target.files[0];

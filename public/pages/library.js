@@ -27,9 +27,9 @@ const SHOW = { all: () => true, followed: (s) => !!s.followName, unfollowed: (s)
 const select = (name, keys, current) => `<label class="field"><span>${esc(t('library.' + name))}</span><select data-${name}>${keys.map((k) => `<option value="${k}" ${k === current ? 'selected' : ''}>${esc(t(`library.${name}.${k}`))}</option>`).join('')}</select></label>`;
 
 /** Lists → Library: the series, filter, sort and show on the right */
-export async function libraryTab(v, head, extra = () => '') {
+export async function libraryTab(v, head, extra = () => '', kind = 'book') {
   let list;
-  try { list = await load(); } catch (e) { v.innerHTML = head + empty(icon.warn, errText(e)); return; }
+  try { list = (await load()).filter((s) => s.kind === kind); } catch (e) { v.innerHTML = head + empty(icon.warn, errText(e)); return; }
   const pref = JSON.parse(localStorage.getItem('libraryView') || '{}');
   const opts = { sort: SORTS[pref.sort] ? pref.sort : 'name', show: SHOW[pref.show] ? pref.show : 'all', q: '' };
   v.innerHTML = head + (list.length
@@ -50,6 +50,33 @@ export async function libraryTab(v, head, extra = () => '') {
   v.querySelector('[data-filter]').addEventListener('input', (e) => { opts.q = e.target.value.trim(); draw(); });
   v.querySelector('[data-sort]').addEventListener('change', (e) => { opts.sort = e.target.value; keep(); draw(); });
   v.querySelector('[data-show]').addEventListener('change', (e) => { opts.show = e.target.value; keep(); draw(); });
+  draw();
+}
+
+/** Lists → Standalone books: the books of the library outside any series, filter and sort like the series */
+export async function booksTab(v, head) {
+  let list;
+  try { list = await api('/api/me/library/books'); } catch (e) { v.innerHTML = head + empty(icon.warn, errText(e)); return; }
+  const opts = { q: '', sort: localStorage.getItem('libraryBooksSort') === 'author' ? 'author' : 'name' };
+  const by = { name: (a, b) => a.title.localeCompare(b.title, 'de'), author: (a, b) => a.author.localeCompare(b.author, 'de') || a.title.localeCompare(b.title, 'de') };
+  v.innerHTML = head + (list.length
+    ? `<div class="library-bar"><p class="muted" data-n></p>
+        <div class="library-tools"><label class="field"><span>${esc(t('library.filter'))}</span><input type="search" data-filter placeholder="${esc(t('library.booksFilterHint'))}"></label>
+        <label class="field"><span>${esc(t('library.sort'))}</span><select data-sort>${['name', 'author'].map((k) => `<option value="${k}" ${k === opts.sort ? 'selected' : ''}>${esc(t('library.booksSort.' + k))}</option>`).join('')}</select></label></div></div>
+       <div class="grid" data-books></div>`
+    : empty(icon.book, t('library.booksEmpty')));
+  const grid = v.querySelector('[data-books]');
+  if (!grid) return;
+  const draw = () => {
+    const q = opts.q.toLowerCase();
+    const shown = list.filter((b) => !q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)).sort(by[opts.sort]);
+    grid.innerHTML = shown.map((b) => `<a class="card" href="${/^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : '#/search?q=' + encodeURIComponent(b.title)}" title="${esc(b.title)}">
+      <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy"></div>
+      <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`).join('');
+    v.querySelector('[data-n]').textContent = t('library.booksCount', { n: shown.length });
+  };
+  v.querySelector('[data-filter]').addEventListener('input', (e) => { opts.q = e.target.value.trim(); draw(); });
+  v.querySelector('[data-sort]').addEventListener('change', (e) => { opts.sort = e.target.value; localStorage.setItem('libraryBooksSort', opts.sort); draw(); });
   draw();
 }
 
@@ -125,7 +152,7 @@ export async function pageLibrarySeries(key, { quiet = false } = {}) {
   // owned and missing episodes in one row of numbers; books without a number at the end
   const grid = [...s.books.map((b) => [b.seq, bookCard(b)]), ...ghosts.map((g) => [g.n, ghostCard(g)])]
     .sort((a, b) => (a[0] === null ? Infinity : Number(a[0])) - (b[0] === null ? Infinity : Number(b[0]))).map((x) => x[1]).join('');
-  v.innerHTML = `<p><a class="muted" href="#/lists">← ${esc(t('lists.tab.library'))}</a></p>
+  v.innerHTML = `<p><a class="muted" href="#/lists${radio ? '?tab=radio' : ''}">← ${esc(t(radio ? 'lists.tab.radio' : 'lists.tab.library'))}</a></p>
     <div class="page-head"><h1 class="page-title">${esc(s.name)}</h1>
       ${radio ? '' : `<a class="btn btn-sm btn-primary" href="#/list?kind=series&name=${encodeURIComponent(audible)}">${icon.search}${esc(t('library.allParts'))}</a>`}</div>
     ${kindSwitch}
