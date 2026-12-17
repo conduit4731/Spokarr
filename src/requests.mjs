@@ -10,7 +10,7 @@ import { chaptarrEnabled, chaptarrGrab, chaptarrSearchAgain, sendToChaptarr } fr
 import { libraryTitle } from './util.mjs';
 import { notify } from './notify.mjs';
 import { LIBRARY_DIR, save, state } from './store.mjs';
-import { cleanTitle, firstAuthor, fitBytes, log, logWarn, norm, randomId, realAuthors, safeName, uncache, UserError } from './util.mjs';
+import { cleanTitle, firstAuthor, fitBytes, log, logWarn, norm, randomId, realAuthors, safeName, seriesKey, uncache, UserError } from './util.mjs';
 
 // States: pending → (approved) searching → downloading → processing → available
 //         declined | not_found | failed
@@ -53,6 +53,12 @@ export async function statusResolver({ strict = false } = {}) {
   const byTitleAuthor = new Map(items
     .filter((i) => i.key && i.author && !i.asin)
     .map((i) => [`${i.key}|${i.author}`, i]));
+  // Fork: the same part of the same series by the same author counts as owned whatever ASIN the item
+  // carries - Audiobookshelf's match often picks another edition's ASIN (the English one for a German
+  // reading), and then the book showed as missing although it is in the library.
+  const partKey = (series, seq, author) => `${seriesKey(series)}|${Number(String(seq).replace(',', '.'))}|${author}`;
+  const byPart = new Map(items.flatMap((i) => (i.series || []).filter((s) => s.seq !== null && i.author)
+    .map((s) => [partKey(s.name, s.seq, i.author), i])));
   const reqByAsin = new Map(state.requests.map((r) => [r.asin, r]));
   const removed = removedCheck(items);
   return (book) => {
@@ -62,6 +68,10 @@ export async function statusResolver({ strict = false } = {}) {
       for (const name of book.authors || []) {
         const author = norm(firstAuthor(name));
         if (author && (abs = byTitleAuthor.get(`${key}|${author}`))) break;
+        for (const s of book.series || []) {
+          if (author && s.seq !== '' && s.seq != null && (abs = byPart.get(partKey(s.title, s.seq, author)))) break;
+        }
+        if (abs) break;
       }
     }
     if (abs) return { state: 'available', absId: abs.id };

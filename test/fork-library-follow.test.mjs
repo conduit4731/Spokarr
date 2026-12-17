@@ -96,3 +96,17 @@ test('a narrator can be followed like an author', async () => {
   const stored = state.follows.find((x) => x.id === f.id);
   assert.ok(stored.seen.includes('B0TJ01')); // what is out today is known, not new
 });
+
+test('a book counts as owned when the library has its series part by the same author, whatever ASIN it carries', async () => {
+  // Audiobookshelf matched the German reading to the English edition's ASIN
+  abs = [item('rr3', 'Tag der Entscheidung', 'Pierce Brown', 'Red Rising #3')];
+  abs[0].media.metadata.asin = 'B0ENGLISH';
+  uncache('');
+  await (await import('../src/abs.mjs')).absItems({ fresh: true }); // replace the list the earlier tests left
+  const { statusResolver } = await import('../src/requests.mjs');
+  const status = await statusResolver({ strict: true });
+  const book = (seq, series = 'Red Rising') => ({ asin: 'B0GERMAN', title: 'Morning Star', authors: ['Pierce Brown'], series: [{ title: series, seq }] });
+  assert.equal(status(book('3'))?.state, 'available');
+  assert.equal(status(book('4')), null);
+  assert.equal(status(book('3', 'Other Saga')), null);
+});
