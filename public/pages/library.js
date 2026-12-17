@@ -1,6 +1,6 @@
 // Fork: Lists → Library, the series of the Audiobookshelf library as Audiobookshelf shows them
 import { t } from '../i18n.js';
-import { api, empty, errText, esc, icon, view } from '../lib.js';
+import { api, card, empty, errText, esc, icon, view } from '../lib.js';
 
 const cover = (id) => `/api/library/cover/${encodeURIComponent(id)}`;
 let cache = null; // the list of one visit: the series page reads it again without asking the server
@@ -43,5 +43,7 @@ export async function pageLibrarySeries(key) {
     <p class="muted">${esc(t('library.books', { n: s.books.length }))}${s.followName ? ' · ' + esc(t('follow.following')) : ''}${s.newCount ? ' · ' + esc(t('library.new', { n: s.newCount })) : ''}</p>
     <div class="grid">${s.books.map((b) => `<a class="card" href="${b.asin && /^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : '#/list?kind=series&name=' + encodeURIComponent(audible)}" title="${esc(b.title)}">
       <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}</div>
-      <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`).join('')}</div>`;
+      <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`).join('')}</div>
+    ${s.missing?.length ? `<section class="row"><div class="row-head"><h2>${esc(t('library.missing'))}<span class="row-count">${s.missing.length}</span></h2></div>
+      <div class="grid">${s.missing.map((b) => card(b, audible)).join('')}</div></section>` : ''}`;
 }

@@ -173,3 +173,11 @@ test('StoryGraph export rows: to-read and currently reading, first author', asyn
   ]);
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
+
+test("a library series without an ASIN finds Audible's name without the article", async () => {
+  CATALOG.push(product('B0HDR1', 'Die Gefährten', { series: 'Herr der Ringe', seq: 1, author: 'J.R.R. Tolkien', language: 'english' }));
+  const { seriesByName } = await import('../src/watch.mjs');
+  uncache('');
+  assert.equal(await seriesByName('Der Herr der Ringe', 'J.R.R. Tolkien'), 'Herr der Ringe');
+  assert.equal(await seriesByName('Ganz anders', 'J.R.R. Tolkien'), null);
+});

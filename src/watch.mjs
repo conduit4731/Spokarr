@@ -440,6 +440,19 @@ export function personalRows(user) {
 
 // ---------- Fork: following the Audiobookshelf library ----------
 
+// "Der Herr der Ringe" / "Herr der Ringe", "The First Law" / "First Law": compared without articles
+const bare = (name) => seriesKey(String(name).replace(/^(der|die|das|the|a|an|le|la|les|el|il)\s+/i, ''));
+/**
+ * Audible's name for a library series without an ASIN: the series of the author's books found by the
+ * name that is the same without articles, or contains / is contained in it. Null when none fits.
+ */
+export async function seriesByName(name, author) {
+  const found = await searchAudible({ keywords: name, ...(author ? { author } : {}), num_results: 50, products_sort_by: 'Relevance' }, { languageOnly: true }).catch(() => []);
+  const titles = [...new Set(found.flatMap((b) => (b.series || []).map((s) => s.title)))];
+  const want = bare(name);
+  return titles.find((x) => bare(x) === want) || titles.find((x) => bare(x).includes(want) || want.includes(bare(x))) || null;
+}
+
 let librarySyncedAt = 0;
 /**
  * Follows every series of the library (and its authors when switched on) for the owner, so new books and
@@ -464,7 +477,7 @@ export async function syncLibraryFollows({ force = false } = {}) {
     for (const s of i.series || []) {
       const key = seriesKey(s.name);
       if ((i.authors || []).some((a) => seriesKey(a) === key)) radioPlay.add(key);
-      const cur = series.get(key) || { name: s.name, max: null, asin: '', asinSeq: null };
+      const cur = series.get(key) || { name: s.name, max: null, asin: '', asinSeq: null, author: i.authors?.[0] || '' };
       if (s.seq !== null && !(cur.max >= s.seq)) cur.max = s.seq;
       if (i.asin && !(cur.asinSeq >= (s.seq ?? -1))) { cur.asin = i.asin; cur.asinSeq = s.seq ?? -1; }
       series.set(key, cur);
@@ -474,11 +487,10 @@ export async function syncLibraryFollows({ force = false } = {}) {
   // Audible's name and numbering for a library series, read from the highest owned part with an ASIN:
   // Audiobookshelf's "Dune" is Audible's "Der Wüstenplanet", and a search by the library's name finds nothing.
   const audibleSeries = async (s) => {
-    if (!s.asin) return { name: s.name, after: s.max };
-    const b = await getBook(s.asin).catch(() => null);
+    const b = s.asin ? await getBook(s.asin).catch(() => null) : null;
     const list = b?.series || [];
     const hit = list.find((x) => seriesKey(x.title) === seriesKey(s.name)) || list.find((x) => Number(x.seq) === s.asinSeq) || list[0];
-    if (!hit) return { name: s.name, after: s.max };
+    if (!hit) return { name: (await seriesByName(s.name, s.author)) || s.name, after: s.max };
     const seq = parseFloat(String(hit.seq).replace(',', '.'));
     return { name: hit.title, after: Number.isFinite(seq) ? seq : s.max };
   };

@@ -355,7 +355,11 @@ route('GET', '/api/logs/download', ADMIN, ({ res, url }) => {
 // ---------- Following and reading lists (per person) ----------
 route('GET', '/api/me/follows', USER, ({ user }) => followsOf(user));
 // fork: the library's series (Lists → Library) and their covers
-route('GET', '/api/me/library', USER, ({ user }) => librarySeries(user));
+route('GET', '/api/me/library', USER, async ({ user }) => Promise.all((await librarySeries(user)).map(async (x) => {
+  // with their request state; one already in the library (another edition) is not missing
+  const missing = (await annotate(x.missing)).filter((b) => b.status?.state !== 'available');
+  return { ...x, missing, newCount: missing.length };
+})));
 route('GET', /^\/api\/library\/cover\/([\w-]+)$/, USER, ({ m, res }) => absCover(m[1], res));
 route('POST', '/api/me/follows', USER, ({ user, body }) => follow(user, body));
 route('DELETE', /^\/api\/me\/follows\/([a-z0-9]+)$/, USER, async ({ m, user }) => { await unfollow(user, m[1]); return { ok: true }; });

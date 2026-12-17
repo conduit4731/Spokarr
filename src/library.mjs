@@ -18,6 +18,9 @@ export async function librarySeries(user) {
   return [...series.values()].map((s) => {
     s.books.sort((a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.title.localeCompare(b.title));
     const f = follows.find((x) => x.libraryKey === s.key || seriesKey(x.name) === s.key);
-    return { ...s, followName: f?.name || '', newCount: f?.found?.length || 0 };
+    // the parts not in the library yet, in part order like the series page on Audible
+    const seq = (b) => parseFloat(String((b.series || []).find((x) => seriesKey(x.title) === seriesKey(f.name))?.seq ?? '').replace(',', '.'));
+    const missing = f ? [...(f.found || [])].sort((a, b) => (Number.isFinite(seq(a)) ? seq(a) : Infinity) - (Number.isFinite(seq(b)) ? seq(b) : Infinity)) : [];
+    return { ...s, followName: f?.name || '', newCount: missing.length, missing };
   }).sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
