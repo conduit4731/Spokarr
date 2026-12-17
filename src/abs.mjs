@@ -256,6 +256,12 @@ export async function absMatch(itemId, asin, provider) {
   });
   return r.ok;
 }
+/** Fork: the series of an item, [{ name, sequence }] or [] for a standalone book */
+export async function absSetSeries(itemId, series) {
+  const r = await fetch(`${cfg().url}/api/items/${itemId}/media`, { method: 'PATCH', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ metadata: { series } }) });
+  if (!r.ok) throw new Error(`Audiobookshelf responded ${r.status}`);
+  uncache('abs:items');
+}
 export async function absAddTags(itemId, tags) {
   const item = await fetchJson(`${cfg().url}/api/items/${itemId}`, { headers: headers() });
   const merged = [...new Set([...(item.media?.tags || []), ...tags])];

@@ -1,8 +1,9 @@
 // Fork: the series of the Audiobookshelf library, shown like Audiobookshelf's own series view
-import { absItems } from './abs.mjs';
+import { absItems, absScan, absSetSeries } from './abs.mjs';
+import fs from 'node:fs/promises';
 import path from 'node:path';
-import { LIBRARY_DIR, state } from './store.mjs';
-import { safeName, seriesKey } from './util.mjs';
+import { LIBRARY_DIR, save, state } from './store.mjs';
+import { safeName, seriesKey, UserError } from './util.mjs';
 import { gapsOf, has, lastRadioCheck, ownedEpisodes, sabEpisodes } from './radioplay.mjs';
 import { lastCatalog } from './publisher.mjs';
 
@@ -116,4 +117,56 @@ export async function librarySlot(book, author) {
   const folders = owned.map((i) => path.relative(mount, i.path).split(path.sep)).filter((p) => p.length >= 3 && !p[0].startsWith('..'));
   const folder = folders.length ? folders[folders.length - 1].slice(0, -1) : [author, safeName(name)];
   return { name, seq, folder, label: partLabel(seq), audibleTitle: part.title };
+}
+
+/** Fork: an item of the library with the folder it is in (under the library folder) */
+async function libraryItem(id) {
+  const item = (await absItems({ fresh: true })).find((i) => i.id === id);
+  if (!item) throw new UserError('not_found', {}, 404);
+  const rel = path.relative(state.settings.abs.libraryMount || LIBRARY_DIR, item.path).split(path.sep);
+  if (rel[0].startsWith('..') || rel.length < 2) throw new UserError('not_found', {}, 404);
+  return { item, rel };
+}
+export async function libraryItemInfo(id) {
+  const { item, rel } = await libraryItem(id);
+  return { id, title: item.title, author: item.authors[0] || rel[0], series: item.series, folder: rel.join('/'),
+    seriesNames: [...new Set((await absItems()).flatMap((i) => i.series.map((s) => s.name)))].sort((a, b) => a.localeCompare(b, 'de')) };
+}
+
+/**
+ * Fork: puts a book into a series as part `seq` (Author/Series/NN - Title, or the folder the series
+ * already has), or makes it a standalone book (Author/Title) with no series. Moves the folder, sets the
+ * series in Audiobookshelf and scans. Audiobookshelf follows the folder by its inode: it stays the same item.
+ */
+export async function placeItem(id, name, seq) {
+  const { item, rel } = await libraryItem(id);
+  name = String(name || '').trim().slice(0, 200);
+  const num = Number(String(seq ?? '').replace(',', '.'));
+  if (name && !(num >= 0 && num < 10000)) throw new UserError('invalid_part');
+  const author = safeName(item.authors[0] || rel[0]);
+  const title = safeName(item.title || rel[rel.length - 1]);
+  let target;
+  if (name) {
+    const mount = state.settings.abs.libraryMount || LIBRARY_DIR;
+    const sibling = (await absItems()).find((i) => i.id !== id && i.series.some((s) => bare(s.name) === bare(name)) && path.relative(mount, i.path).split(path.sep).length >= 3);
+    const folder = sibling ? path.relative(mount, sibling.path).split(path.sep).slice(0, -1) : [author, safeName(name)];
+    target = [...folder, `${partLabel(Math.round(num * 100) / 100)} - ${title}`];
+  } else target = [author, title];
+  const from = path.join(LIBRARY_DIR, ...rel);
+  const to = path.join(LIBRARY_DIR, ...target);
+  if (from !== to) {
+    if (await fs.stat(to).then(() => true, () => false)) throw new UserError('target_exists');
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.rename(from, to);
+    // an emptied series folder goes too (never the author folder or the library itself)
+    for (let d = path.dirname(from); d.split(path.sep).length > LIBRARY_DIR.split(path.sep).length + 1; d = path.dirname(d)) {
+      if ((await fs.readdir(d).catch(() => ['x'])).length) break;
+      await fs.rmdir(d).catch(() => {});
+    }
+    for (const r of state.requests) if (r.absId === id || r.path === from) r.path = to;
+    await save.requests();
+  }
+  await absSetSeries(id, name ? [{ name, sequence: String(Math.round(num * 100) / 100) }] : []);
+  await absScan();
+  return { folder: target.join('/'), series: name ? [{ name, seq: num }] : [] };
 }

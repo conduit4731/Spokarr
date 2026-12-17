@@ -124,6 +124,7 @@ function render(b) {
   <div class="detail-grid">
     <div>
       ${b.summary ? `<div class="section"><h3>${esc(t('book.description'))}</h3><div class="overview">${esc(b.summary)}</div></div>` : ''}
+      ${st?.state === 'available' && st.absId && session.user?.role === 'admin' ? `<div class="section" id="placeSection" data-abs="${esc(st.absId)}"><h3>${esc(t('place.title'))}</h3><div class="panel place-box">${spinner}</div></div>` : ''}
       <div class="section" id="relSection" hidden><h3>${esc(t('book.releasesTitle'))}</h3><div class="panel releases" id="relBox"></div></div>
     </div>
     <div class="section">
@@ -174,6 +175,31 @@ function render(b) {
     refresh(b.asin);
   }));
   v.querySelector('#relBtn')?.addEventListener('click', () => loadReleases(b));
+  const place = v.querySelector('#placeSection');
+  if (place) loadPlace(place.querySelector('.place-box'), place.dataset.abs);
+}
+
+// fork: where the book sits in the library - part of a series with its number, or a standalone book; changeable any time
+async function loadPlace(box, id) {
+  let it;
+  try { it = await api(`/api/library/item/${encodeURIComponent(id)}`); } catch (e) { box.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+  const cur = it.series[0];
+  box.innerHTML = `<p class="muted">${esc(cur ? t('place.inSeries', { name: cur.name, n: cur.seq ?? '?' }) : t('place.standalone'))} · <code>${esc(it.folder)}</code></p>
+    <form class="sortbar" data-place><label class="field"><span>${esc(t('place.series'))}</span><input name="name" list="placeSeries" value="${esc(cur?.name || '')}" autocomplete="off"></label>
+      <label class="field"><span>${esc(t('place.part'))}</span><input name="seq" inputmode="decimal" size="5" value="${esc(cur?.seq ?? '')}"></label>
+      <button class="btn btn-primary">${esc(t('place.save'))}</button>${cur ? `<button type="button" class="btn btn-ghost" data-standalone>${esc(t('place.makeStandalone'))}</button>` : ''}</form>
+    <datalist id="placeSeries">${it.seriesNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+    <small class="muted">${esc(t('place.hint'))}</small>`;
+  const send = (btn, name, seq) => busy(btn, async () => {
+    try {
+      const r = await api(`/api/library/item/${encodeURIComponent(id)}/series`, { method: 'PUT', body: JSON.stringify({ name, seq }) });
+      toast(t('place.done', { folder: r.folder }), 'ok');
+      loadPlace(box, id);
+    } catch (e) { toast(errText(e), 'err'); }
+  });
+  const f = box.querySelector('[data-place]');
+  f.addEventListener('submit', (e) => { e.preventDefault(); send(f.querySelector('.btn-primary'), f.name.value.trim(), f.seq.value.trim()); });
+  box.querySelector('[data-standalone]')?.addEventListener('click', (e) => send(e.currentTarget, '', ''));
 }
 
 let relData = null;
