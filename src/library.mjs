@@ -14,7 +14,7 @@ function publisherView(key, owned) {
   const today = new Date().toISOString().slice(0, 10);
   const max = Math.max(0, ...[...owned].map(Number));
   return {
-    url, checkedAt: c.checkedAt, count: c.episodes.length,
+    url, checkedAt: c.checkedAt, count: c.episodes.length, episodes: c.episodes,
     newer: c.episodes.filter((e) => Number(e.n) > max && !has(owned, e.n) && (!e.date || e.date <= today)),
     coming: c.episodes.filter((e) => e.date && e.date > today && !has(owned, e.n)),
   };

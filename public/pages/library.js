@@ -53,10 +53,22 @@ export async function libraryTab(v, head, extra = () => '') {
   draw();
 }
 
-// gaps "1, 2, 3, 7" as "1–3, 7"
-const ranges = (nums) => nums.reduce((out, n) => { const last = out[out.length - 1]; if (last && last[1] === n - 1) last[1] = n; else out.push([n, n]); return out; }, [])
-  .map(([a, b]) => (a === b ? a : `${a}–${b}`)).join(', ');
-const STATE_ICON = { grabbed: 'down', loading: 'down', found: 'search' };
+/**
+ * The episodes a radio play series lacks, each with the reason: loading, found on an indexer, still to
+ * come, out but not loaded, or a gap the publisher does not list (probably never released).
+ */
+function missingEpisodes(s) {
+  const pub = s.publisher || {};
+  const listed = new Map((pub.episodes || []).map((e) => [String(e.n), e]));
+  const out = new Map();
+  const add = (n, x) => out.set(String(n), { ...out.get(String(n)), n: String(n), ...x });
+  for (const n of s.gaps || []) add(n, { state: pub.checkedAt && !listed.has(String(n)) ? 'unlisted' : 'missing' });
+  for (const e of pub.newer || []) add(e.n, { state: 'missing' });
+  for (const e of pub.coming || []) add(e.n, { state: 'coming', date: e.date });
+  for (const m of s.missing || []) add(m.n, { state: m.state === 'found' ? 'found' : 'loading', title: m.title });
+  for (const g of out.values()) g.title = listed.get(g.n)?.title || g.title || '';
+  return [...out.values()];
+}
 
 /** One library series: its books in part order with the part on the cover, and the way to the missing ones */
 export async function pageLibrarySeries(key) {
@@ -70,31 +82,33 @@ export async function pageLibrarySeries(key) {
   const reload = async () => { cache = null; await pageLibrarySeries(key); };
   // radio play or audiobook: guessed from the folders, set here by hand
   const kindSwitch = isAdmin() ? `<div class="kind-switch"><span class="muted">${esc(t('library.kind'))}</span><div class="tabs" role="group" aria-label="${esc(t('library.kind'))}">${['book', 'radio'].map((k) => `<a href="#" data-kind="${k}" class="${s.kind === k ? 'on' : ''}">${esc(t('library.kindAs.' + k))}</a>`).join('')}</div><small class="muted">${esc(t('library.kindHint'))}</small></div>` : '';
-  const pub = s.publisher;
-  const epLine = (e) => `<li><span><b>${esc(t('library.episode', { n: e.n }))}</b> · ${esc(e.title)}</span>${e.date ? `<small class="muted">${esc(t('library.publisherDate', { d: date(e.date) }))}</small>` : ''}</li>`;
+  const pub = s.publisher || {};
+  const ghosts = radio ? missingEpisodes(s) : [];
+  const counts = ghosts.reduce((o, g) => ({ ...o, [g.state]: (o[g.state] || 0) + 1 }), {});
+  // search and publisher page: folded away, the grid shows what they found
   const radioPart = radio ? `
-    <section class="panel lists-card">
-      <h2>${esc(t('library.episodes'))}</h2>
-      <p class="muted">${esc(s.gaps?.length ? t('library.gaps', { list: ranges(s.gaps) }) : t('library.noGaps'))}</p>
-      ${s.missing?.length ? `<ul class="open-list">${s.missing.map((m) => `<li><span>${icon[STATE_ICON[m.state]] || ''}<b>${esc(t('library.episode', { n: m.n }))}</b> · ${esc(m.title)}</span><small class="muted">${esc(t('library.state.' + m.state))}</small></li>`).join('')}</ul>`
-        : `<p class="muted">${esc(s.checkedAt ? t('library.nothingFound') : t('library.notSearched'))}</p>`}
-      ${s.checkedAt ? `<p class="muted"><small>${esc(t('library.checkedAt', { d: date(s.checkedAt) }))}</small></p>` : ''}
-      ${pub?.newer?.length ? `<h3>${esc(t('library.publisherNew'))}</h3><ul class="open-list">${pub.newer.map(epLine).join('')}</ul>` : ''}
-      ${pub?.coming?.length ? `<h3>${esc(t('library.publisherComing'))}</h3><ul class="open-list">${pub.coming.map(epLine).join('')}</ul>` : ''}
-      ${pub?.checkedAt && !pub.newer.length && !pub.coming.length ? `<p class="muted">${esc(t('library.publisherNone', { n: pub.count }))}</p>` : ''}
-      ${isAdmin() ? `<form class="field" data-publisher><span>${esc(t('library.publisher'))}</span><div class="btn-row"><input type="url" name="url" value="${esc(pub?.url || '')}" placeholder="https://shop.holysoft.de/serien/…"><button class="btn btn-sm btn-ghost">${esc(t('settings.save'))}</button></div><small>${esc(t('library.publisherHint'))}</small></form>` : ''}
-      ${isAdmin() ? `<div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button></div>` : ''}
-    </section>` : '';
+    <details class="panel lists-card radio-tools">
+      <summary>${esc(t('library.tools'))}${s.checkedAt ? ` <small class="muted">· ${esc(t('library.checkedAt', { d: date(s.checkedAt) }))}</small>` : ''}</summary>
+      ${isAdmin() ? `<div class="btn-row"><button class="btn btn-sm btn-ghost" data-search>${icon.search}${esc(t('library.searchNow'))}</button></div>
+      <form class="field" data-publisher><span>${esc(t('library.publisher'))}</span><div class="btn-row"><input type="url" name="url" value="${esc(pub.url || '')}" placeholder="https://shop.holysoft.de/serien/…"><button class="btn btn-sm btn-ghost">${esc(t('settings.save'))}</button></div><small>${esc(t('library.publisherHint'))}${pub.checkedAt ? ' · ' + esc(t('library.publisherListed', { n: pub.count })) : ''}</small></form>` : ''}
+    </details>` : '';
+  const bookCard = (b) => `<a class="card" href="${b.asin && /^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : radio ? '#/library-series?key=' + encodeURIComponent(key) : '#/list?kind=series&name=' + encodeURIComponent(audible)}" title="${esc(b.title)}">
+      <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}</div>
+      <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`;
+  const ghostCard = (g) => `<div class="card ep-ghost" title="${esc(g.title || t('library.episode', { n: g.n }))}">
+      <div class="cover-box">${s.books[0] ? `<img class="cover" src="${esc(cover(s.books[0].id))}" alt="" loading="lazy">` : '<div class="cover"></div>'}<span class="seq-badge">#${esc(g.n)}</span><span class="badge b-ep-${g.state}">${esc(t('library.ep.' + g.state))}</span></div>
+      <div class="card-meta"><div class="t">${esc(g.title || t('library.episode', { n: g.n }))}</div><div class="a">${esc(g.date ? t('library.publisherDate', { d: date(g.date) }) : t('library.ep.' + g.state + 'Hint'))}</div></div></div>`;
+  // owned and missing episodes in one row of numbers; books without a number at the end
+  const grid = [...s.books.map((b) => [b.seq, bookCard(b)]), ...ghosts.map((g) => [g.n, ghostCard(g)])]
+    .sort((a, b) => (a[0] === null ? Infinity : Number(a[0])) - (b[0] === null ? Infinity : Number(b[0]))).map((x) => x[1]).join('');
   v.innerHTML = `<p><a class="muted" href="#/lists">← ${esc(t('lists.tab.library'))}</a></p>
     <div class="page-head"><h1 class="page-title">${esc(s.name)}</h1>
       ${radio ? '' : `<a class="btn btn-sm btn-primary" href="#/list?kind=series&name=${encodeURIComponent(audible)}">${icon.search}${esc(t('library.allParts'))}</a>`}</div>
     ${kindSwitch}
     ${!radio || isAdmin() ? `<label class="toggle"><input type="checkbox" data-follow-series ${s.followName ? 'checked' : ''}><span class="switch"></span><span><b>${esc(t(radio ? 'library.followRadio' : 'library.followBook'))}</b><small>${esc(t(radio ? 'library.followRadioHint' : 'library.followBookHint'))}</small></span></label>` : ''}
-    <p class="muted">${esc(t(radio ? 'library.episodesOwned' : 'library.books', { n: s.books.length }))}${s.followName ? ' · ' + esc(t('follow.following')) : ''}${!radio && s.newCount ? ' · ' + esc(t('library.new', { n: s.newCount })) : ''}</p>
+    <p class="muted">${esc(t(radio ? 'library.episodesOwned' : 'library.books', { n: s.books.length }))}${s.followName ? ' · ' + esc(t('follow.following')) : ''}${!radio && s.newCount ? ' · ' + esc(t('library.new', { n: s.newCount })) : ''}${Object.entries(counts).map(([k, n]) => ' · ' + esc(t('library.count.' + k, { n }))).join('')}</p>
     ${radioPart}
-    <div class="grid">${s.books.map((b) => `<a class="card" href="${b.asin && /^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : radio ? '#/library-series?key=' + encodeURIComponent(key) : '#/list?kind=series&name=' + encodeURIComponent(audible)}" title="${esc(b.title)}">
-      <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}</div>
-      <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`).join('')}</div>
+    <div class="grid">${grid}</div>
     ${!radio && s.missing?.length ? `<section class="row"><div class="row-head"><h2>${esc(t('library.missing'))}<span class="row-count">${s.missing.length}</span></h2></div>
       <div class="grid">${s.missing.map((b) => card(b, audible)).join('')}</div></section>` : ''}`;
   v.querySelectorAll('[data-kind]').forEach((a) => a.addEventListener('click', async (e) => {

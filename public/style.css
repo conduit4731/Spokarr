@@ -582,3 +582,14 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 .series-kind { position: absolute; bottom: 8px; left: 8px; padding: 2px 8px; border-radius: 8px; font-size: 11.5px; font-weight: 800; color: #fff; background: rgba(168, 85, 247, .85); }
 .kind-switch { margin: 4px 0 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .open-list li svg { width: 15px; height: 15px; vertical-align: -2px; margin-right: 6px; }
+
+/* fork: missing radio play episodes between the owned ones */
+.ep-ghost .cover { filter: grayscale(1) brightness(.4); }
+.ep-ghost .card-meta { opacity: .65; }
+.b-ep-missing { --dot: var(--amber); }
+.b-ep-found { --dot: #a78bfa; }
+.b-ep-loading { --dot: #818cf8; }
+.b-ep-coming { --dot: #38bdf8; }
+.b-ep-unlisted { --dot: #64748b; }
+.radio-tools summary { cursor: pointer; font-weight: 700; }
+.radio-tools[open] summary { margin-bottom: 10px; }
