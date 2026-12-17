@@ -9,6 +9,7 @@ import { CLIENT_NAMES, clientStatus, removeClientDownload, startClientDownload }
 import { chaptarrEnabled, chaptarrGrab, chaptarrSearchAgain, sendToChaptarr } from './chaptarr.mjs';
 import { libraryTitle } from './util.mjs';
 import { notify } from './notify.mjs';
+import { librarySlot } from './library.mjs';
 import { LIBRARY_DIR, save, state } from './store.mjs';
 import { cleanTitle, firstAuthor, fitBytes, log, logWarn, norm, randomId, realAuthors, safeName, seriesKey, uncache, UserError } from './util.mjs';
 
@@ -543,8 +544,12 @@ async function importDownload(req, storage, keepSource) {
   // folder names within the 255-byte limit, with room for a " (12)" suffix
   const author = fitBytes(safeName(authors[0] || 'Unknown'), 240);
   const title = fitBytes(safeName(cleanTitle(book.title)), 240);
-  let dest = path.join(LIBRARY_DIR, author, title);
-  for (let i = 2; fss.existsSync(dest); i++) dest = path.join(LIBRARY_DIR, author, `${title} (${i})`);
+  // fork: a part of a series goes where its series is, as "NN - Title", so Audiobookshelf files it as the next part
+  const slot = book.manual ? null : await librarySlot(book, author).catch((e) => { log('Series folder not found:', e.message); return null; });
+  const dir = slot ? path.join(LIBRARY_DIR, ...slot.folder.map((x) => fitBytes(safeName(x), 240))) : path.join(LIBRARY_DIR, author);
+  const name = slot ? fitBytes(`${slot.label} - ${title}`, 240) : title;
+  let dest = path.join(dir, name);
+  for (let i = 2; fss.existsSync(dest); i++) dest = path.join(dir, `${name} (${i})`);
   await fs.mkdir(path.dirname(dest), { recursive: true });
   if (keepSource) {
     // a single-file torrent becomes a folder with that file
@@ -585,7 +590,7 @@ async function importDownload(req, storage, keepSource) {
   // Audiobookshelf metadata file, read on scan
   const meta = {
     title: libraryTitle(book.title), subtitle: book.subtitle || null, authors, narrators: book.narrators,
-    series: book.series.map((s) => (s.seq ? `${s.title} #${s.seq}` : s.title)), genres: book.genres,
+    series: book.series.map((s) => (slot && s.title === slot.audibleTitle ? `${slot.name} #${slot.seq}` : s.seq ? `${s.title} #${s.seq}` : s.title)), genres: book.genres,
     publishedYear: (book.release || '').slice(0, 4) || null, publisher: book.publisher || null,
     description: book.summary || null, asin: book.manual ? null : book.asin, language: book.language || null,
     abridged: book.abridged, explicit: false, tags: [], chapters: [],

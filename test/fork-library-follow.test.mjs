@@ -196,3 +196,23 @@ test('the tick on a library series follows it under the Audible name and unticki
   assert.ok(!state.follows.some((f) => f.userId === me.id));
   assert.equal(me.libraryUnfollowed?.[0]?.key, 'dune');
 });
+
+test('a downloaded part goes into its series folder as "NN - Title" under the library series name', async () => {
+  const { librarySlot, partLabel } = await import('../src/library.mjs');
+  const { seriesKey } = await import('../src/util.mjs');
+  state.settings.abs.libraryMount = '/data/media/music';
+  abs = [{ id: 'bg1', path: '/data/media/music/John Gwynne/Die Saga der Blutgeschworenen/01 - Nordnacht', media: { numAudioFiles: 3, metadata: { title: 'Nordnacht', authorName: 'John Gwynne', seriesName: 'Die Saga der Blutgeschworenen #1' } } },
+    { id: 'hr1', path: '/data/media/music/J.R.R. Tolkien/Der Herr der Ringe/01 - Die Gefährten', media: { numAudioFiles: 3, metadata: { title: 'Die Gefährten', authorName: 'J.R.R. Tolkien', seriesName: 'Der Herr der Ringe #1' } } }];
+  uncache('');
+  await (await import('../src/abs.mjs')).absItems({ fresh: true });
+  state.follows.push({ id: 'bgf', userId: owner.id, kind: 'series', name: 'Die Blutgeschworenen', libraryKey: seriesKey('Die Saga der Blutgeschworenen'), libraryOffset: 0, seen: [], found: [] });
+  assert.deepEqual(await librarySlot({ series: [{ title: 'Die Blutgeschworenen', seq: '3' }] }, 'John Gwynne'),
+    { name: 'Die Saga der Blutgeschworenen', seq: 3, folder: ['John Gwynne', 'Die Saga der Blutgeschworenen'], label: '03', audibleTitle: 'Die Blutgeschworenen' });
+  // not followed: matched by name without the article
+  const lotr = await librarySlot({ series: [{ title: 'Herr der Ringe', seq: '2' }] }, 'J.R.R. Tolkien');
+  assert.deepEqual([lotr.name, lotr.folder, lotr.label], ['Der Herr der Ringe', ['J.R.R. Tolkien', 'Der Herr der Ringe'], '02']);
+  // a series the library does not have yet: Author/Series
+  assert.deepEqual((await librarySlot({ series: [{ title: 'New Saga', seq: '5.2' }] }, 'Ann')).folder, ['Ann', 'New Saga']);
+  assert.equal(partLabel(5.2), '05.2');
+  assert.equal(await librarySlot({ series: [] }, 'Ann'), null);
+});

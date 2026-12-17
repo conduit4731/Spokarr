@@ -490,6 +490,7 @@ async function audibleSeries(s) {
   return { name: hit.title, after: Number.isFinite(seq) ? seq : s.max };
 }
 
+const offsetOf = (s, target) => (s.max !== null && Number.isFinite(target.after) ? Math.round((s.max - target.after) * 100) / 100 : 0);
 const libraryFollowOf = (user, key) => state.follows.find((f) => f.userId === user.id && f.kind === 'series' && (f.libraryKey === key || seriesKey(f.name) === key));
 
 /** Fork: the tick on a series in Lists → Library - follow it under Audible's name, or stop following it. */
@@ -506,7 +507,7 @@ export async function followLibrarySeries(user, key, on) {
   const target = await audibleSeries(s);
   const f = await follow(user, { kind: 'series', name: target.name, after: target.after, auto: !!state.settings.general.libraryFollowAuto, fromLibrary: true });
   const stored = state.follows.find((y) => y.id === f.id);
-  if (stored) { stored.libraryKey = key; stored.fromLibrary = true; }
+  if (stored) { stored.libraryKey = key; stored.fromLibrary = true; stored.libraryOffset = offsetOf(s, target); }
   await Promise.all([save.follows(), save.users()]);
   return { following: true, name: target.name };
 }
@@ -534,7 +535,8 @@ export async function syncLibraryFollows({ force = false } = {}) {
       const target = x.lib ? await audibleSeries(x.lib) : x;
       if (followed(x.kind, target.name)) continue;
       const f = await follow(owner, { kind: x.kind, name: target.name, after: target.after, auto: !!g.libraryFollowAuto, fromLibrary: true });
-      if (x.libKey) { const stored = state.follows.find((y) => y.id === f.id); if (stored) stored.libraryKey = x.libKey; }
+      // the library's part number minus Audible's for the same book: imports are numbered like the library
+      if (x.libKey) { const stored = state.follows.find((y) => y.id === f.id); if (stored) { stored.libraryKey = x.libKey; stored.libraryOffset = offsetOf(x.lib, target); } }
       added++;
     } catch (e) { log(`Following ${x.name} from the library failed:`, e.message); }
   }
