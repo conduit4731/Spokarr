@@ -85,7 +85,7 @@ export async function pageLibrarySeries(key) {
   const audible = s.followName || s.name;
   const reload = async () => { cache = null; await pageLibrarySeries(key); };
   // radio play or audiobook: guessed from the folders, set here by hand
-  const kindSwitch = isAdmin() ? `<div class="tabs kind-switch" role="group" aria-label="${esc(t('library.kind'))}">${['book', 'radio'].map((k) => `<a href="#" data-kind="${k}" class="${s.kind === k ? 'on' : ''}">${esc(t('library.kind.' + k))}</a>`).join('')}</div>` : '';
+  const kindSwitch = isAdmin() ? `<div class="kind-switch"><span class="muted">${esc(t('library.kind'))}</span><div class="tabs" role="group" aria-label="${esc(t('library.kind'))}">${['book', 'radio'].map((k) => `<a href="#" data-kind="${k}" class="${s.kind === k ? 'on' : ''}">${esc(t('library.kindAs.' + k))}</a>`).join('')}</div><small class="muted">${esc(t('library.kindHint'))}</small></div>` : '';
   const radioPart = radio ? `
     <section class="panel lists-card">
       <h2>${esc(t('library.episodes'))}</h2>
@@ -114,7 +114,7 @@ export async function pageLibrarySeries(key) {
     try {
       // back to what the folders say: no setting needed
       await api('/api/me/library/kind', { method: 'PUT', body: JSON.stringify({ key, kind: kind === s.autoKind ? '' : kind, name: s.name }) });
-      toast(t('library.kindSet', { name: s.name, kind: t('library.kind.' + kind) }), 'ok');
+      toast(t('library.kindSet', { name: s.name, kind: t('library.kindAs.' + kind) }), 'ok');
       await reload();
     } catch (err) { toast(errText(err), 'err'); }
   }));

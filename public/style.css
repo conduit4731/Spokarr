@@ -587,5 +587,5 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 .library-tools { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
 .library-tools .field { margin: 0; min-width: 150px; }
 .series-kind { position: absolute; bottom: 8px; left: 8px; padding: 2px 8px; border-radius: 8px; font-size: 11.5px; font-weight: 800; color: #fff; background: rgba(168, 85, 247, .85); }
-.kind-switch { margin: 4px 0 14px; }
+.kind-switch { margin: 4px 0 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .open-list li svg { width: 15px; height: 15px; vertical-align: -2px; margin-right: 6px; }
