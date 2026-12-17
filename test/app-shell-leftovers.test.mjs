@@ -187,8 +187,8 @@ for (const [name, act, ms] of [
 ]) {
   test(`after ${name} My lists reloads only while the user is still on it`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    location.hash = '#/lists';
-    await lists.pageLists();
+    location.hash = '#/lists?tab=reading'; // fork: the reading lists are a tab of their own now
+    await lists.pageLists('reading');
     act();
     await tick();
     let n = loads;

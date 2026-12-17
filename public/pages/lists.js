@@ -4,43 +4,36 @@ import { api, busy, card, date, del, empty, errText, esc, icon, post, since, toa
 import { can } from '../session.js';
 import { libraryTab } from './library.js';
 
-// fork: the page in tabs - followed, reading lists, the Audiobookshelf library
-const TABS = ['follows', 'reading', 'library'];
-const tabBar = (tab) => `<nav class="tabs">${TABS.map((k) => `<a href="#/lists${k === 'follows' ? '' : '?tab=' + k}" class="${k === tab ? 'on' : ''}">${esc(t('lists.tab.' + k))}</a>`).join('')}</nav>`;
+// fork: the page in tabs - the Audiobookshelf library (follow by its series) and the reading lists
+const TABS = ['library', 'reading'];
+const tabBar = (tab) => `<nav class="tabs">${TABS.map((k) => `<a href="#/lists${k === 'library' ? '' : '?tab=' + k}" class="${k === tab ? 'on' : ''}">${esc(t('lists.tab.' + k))}</a>`).join('')}</nav>`;
 
 const put = (path, body) => api(path, { method: 'PUT', body: JSON.stringify(body) });
 // reload the page a little later, but only if the user is still on it (#277)
 const reloadLater = (ms) => {
   const here = location.hash;
-  setTimeout(() => { if (location.hash === here) pageLists(new URLSearchParams(here.split('?')[1] || '').get('tab') || 'follows'); }, ms);
+  setTimeout(() => { if (location.hash === here) pageLists(new URLSearchParams(here.split('?')[1] || '').get('tab') || 'library'); }, ms);
 };
 
-export async function pageLists(tab = 'follows') {
+export async function pageLists(tab = 'library') {
   const v = view();
-  if (!TABS.includes(tab)) tab = 'follows';
+  if (!TABS.includes(tab)) tab = 'library';
   v.innerHTML = `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}<div class="skel skel-card"></div>`;
-  if (tab === 'library') return libraryTab(v, `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}`);
-  const [follows, lists] = await Promise.all([api('/api/me/follows'), api('/api/me/lists')]);
+  const [follows, lists] = await Promise.all([api('/api/me/follows'), tab === 'library' ? null : api('/api/me/lists')]);
+  if (tab === 'library') {
+    // the follows that are no series of the library (authors, narrators, other series) stay listed below it
+    await libraryTab(v, `<h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}`, (keys) => {
+      const others = follows.filter((f) => !(f.kind === 'series' && (keys.has(f.libraryKey) || keys.has(f.key))));
+      return others.length ? `<section class="panel lists-card"><h2>${esc(t('lists.otherFollows'))}</h2>${followRowsOf(others)}</section>` : '';
+    });
+    bindFollows(v, follows);
+    return;
+  }
   const s = lists.settings;
   const mayRequest = can('request');
-  const followRows = follows.length
-    ? `<div class="follow-list">${follows.map((f) => `
-        <div class="follow-item" data-id="${esc(f.id)}">
-          <a href="#/list?kind=${encodeURIComponent(f.kind)}&name=${encodeURIComponent(f.name)}"><b>${esc(f.name)}</b><small>${esc(t('lists.kind.' + f.kind))}${f.newCount ? ' · ' + esc(t('lists.newCount', { n: f.newCount })) : ''}</small></a>
-          ${mayRequest ? `<label class="mini-toggle"><input type="checkbox" data-auto ${f.auto ? 'checked' : ''}><span>${esc(t('follow.auto'))}</span></label>` : ''}
-          <button class="icon-btn" data-unfollow title="${esc(t('follow.unfollow'))}" aria-label="${esc(t('follow.unfollow'))}">${icon.trash}</button>
-        </div>`).join('')}</div>`
-    : `<p class="muted">${esc(t('lists.noFollows'))}</p>`;
   const hc = s.hardcover;
-  const followsTab = `
-    <section class="panel lists-card">
-      <h2>${esc(t('lists.following'))}</h2>
-      <p class="muted">${esc(t('lists.followingHint'))}</p>
-      ${followRows}
-    </section>`;
   v.innerHTML = `
     <h1 class="page-title">${esc(t('lists.title'))}</h1>${tabBar(tab)}
-    ${tab === 'follows' ? followsTab : `
     <section class="panel lists-card">
       <h2>${esc(t('lists.reading'))}</h2>
       <p class="muted">${esc(t('lists.readingHint'))}</p>
@@ -82,18 +75,8 @@ export async function pageLists(tab = 'follows') {
         <a class="btn btn-sm btn-ghost" href="#/search?q=${encodeURIComponent(x.title + ' ' + x.author)}">${icon.search}</a>
         <button class="icon-btn" data-remove title="${esc(t('lists.remove'))}" aria-label="${esc(t('lists.remove'))}">${icon.trash}</button></li>`).join('')}</ul>
     </details>` : ''}
-    ${!lists.matched.length && !lists.open.length ? empty(icon.list, t('lists.empty')) : ''}`}`;
+    ${!lists.matched.length && !lists.open.length ? empty(icon.list, t('lists.empty')) : ''}`;
 
-  v.querySelectorAll('.follow-item').forEach((row) => {
-    const id = row.dataset.id;
-    row.querySelector('[data-unfollow]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
-      try { await del('/api/me/follows/' + id); row.remove(); } catch (err) { toast(errText(err), 'err'); }
-    }));
-    row.querySelector('[data-auto]')?.addEventListener('change', async (e) => {
-      const f = follows.find((x) => x.id === id);
-      try { await post('/api/me/follows', { kind: f.kind, name: f.name, auto: e.target.checked }); toast(t(e.target.checked ? 'follow.autoOn' : 'follow.autoOff'), 'ok'); } catch (err) { toast(errText(err), 'err'); }
-    });
-  });
   v.querySelector('[data-list-auto]')?.addEventListener('change', async (e) => {
     try { await put('/api/me/lists', { auto: e.target.checked }); toast(t(e.target.checked ? 'lists.autoOn' : 'follow.autoOff'), 'ok'); } catch (err) { toast(errText(err), 'err'); }
   });
@@ -127,6 +110,26 @@ export async function pageLists(tab = 'follows') {
   v.querySelectorAll('[data-entry]').forEach((li) => li.querySelector('[data-remove]').addEventListener('click', async () => {
     try { await del('/api/me/lists/' + li.dataset.entry); li.remove(); } catch (err) { toast(errText(err), 'err'); }
   }));
+}
+
+// fork: followed authors, narrators and series outside the library, shown below the library
+const followRowsOf = (follows) => `<div class="follow-list">${follows.map((f) => `
+  <div class="follow-item" data-id="${esc(f.id)}">
+    <a href="#/list?kind=${encodeURIComponent(f.kind)}&name=${encodeURIComponent(f.name)}"><b>${esc(f.name)}</b><small>${esc(t('lists.kind.' + f.kind))}${f.newCount ? ' · ' + esc(t('lists.newCount', { n: f.newCount })) : ''}</small></a>
+    ${can('request') ? `<label class="mini-toggle"><input type="checkbox" data-auto ${f.auto ? 'checked' : ''}><span>${esc(t('follow.auto'))}</span></label>` : ''}
+    <button class="icon-btn" data-unfollow title="${esc(t('follow.unfollow'))}" aria-label="${esc(t('follow.unfollow'))}">${icon.trash}</button>
+  </div>`).join('')}</div>`;
+function bindFollows(v, follows) {
+  v.querySelectorAll('.follow-item').forEach((row) => {
+    const id = row.dataset.id;
+    row.querySelector('[data-unfollow]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      try { await del('/api/me/follows/' + id); row.remove(); } catch (err) { toast(errText(err), 'err'); }
+    }));
+    row.querySelector('[data-auto]')?.addEventListener('change', async (e) => {
+      const f = follows.find((x) => x.id === id);
+      try { await post('/api/me/follows', { kind: f.kind, name: f.name, auto: e.target.checked }); toast(t(e.target.checked ? 'follow.autoOn' : 'follow.autoOff'), 'ok'); } catch (err) { toast(errText(err), 'err'); }
+    });
+  });
 }
 
 /** CSV as Goodreads exports it (quoted fields, commas and line breaks inside quotes) */

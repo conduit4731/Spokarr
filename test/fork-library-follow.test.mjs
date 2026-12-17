@@ -181,3 +181,18 @@ test("a library series without an ASIN finds Audible's name without the article"
   assert.equal(await seriesByName('Der Herr der Ringe', 'J.R.R. Tolkien'), 'Herr der Ringe');
   assert.equal(await seriesByName('Ganz anders', 'J.R.R. Tolkien'), null);
 });
+
+test('the tick on a library series follows it under the Audible name and unticking keeps it unfollowed', async () => {
+  const { followLibrarySeries } = await import('../src/watch.mjs');
+  const me = { id: 'u4', username: 'tick', role: 'user', permissions: { request: true } };
+  state.users.push(me);
+  abs = [item('dune4', 'Der Gottkaiser des Wüstenplaneten', 'Frank Herbert', 'Dune #4')];
+  abs[0].media.metadata.asin = 'B0DUNE4';
+  uncache('');
+  await (await import('../src/abs.mjs')).absItems({ fresh: true });
+  assert.deepEqual(await followLibrarySeries(me, 'dune', true), { following: true, name: 'Der Wüstenplanet' });
+  assert.equal(state.follows.find((f) => f.userId === me.id)?.libraryKey, 'dune');
+  assert.deepEqual(await followLibrarySeries(me, 'dune', false), { following: false });
+  assert.ok(!state.follows.some((f) => f.userId === me.id));
+  assert.equal(me.libraryUnfollowed?.[0]?.key, 'dune');
+});

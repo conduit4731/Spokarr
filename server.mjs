@@ -22,7 +22,7 @@ import { createInvite, deleteInvite, inviteInfo, publicInvite, redeemInvite } fr
 import { availableUpdate, checkUpdateNow, latestRelease, startUpdateCheck } from './src/update.mjs';
 import { testNzbget } from './src/nzbget.mjs';
 import { librarySeries } from './src/library.mjs';
-import { waitForTranslation } from './src/watch.mjs';
+import { followLibrarySeries, waitForTranslation } from './src/watch.mjs';
 import { follow, followsOf, importGoodreads, listOf, listSettings, personalRows, removeFromList, runWatchJobs, setLists, syncHardcover, unfollow } from './src/watch.mjs';
 import { testSab } from './src/sab.mjs';
 import { DEFAULT_PERMISSIONS, LIBRARY_DIR, loadState, save, state } from './src/store.mjs';
@@ -360,6 +360,7 @@ route('GET', '/api/me/library', USER, async ({ user }) => Promise.all((await lib
   const missing = (await annotate(x.missing)).filter((b) => b.status?.state !== 'available');
   return { ...x, missing, newCount: missing.length };
 })));
+route('PUT', '/api/me/library/follow', USER, ({ user, body }) => followLibrarySeries(user, String(body.key || ''), body.on === true));
 route('GET', /^\/api\/library\/cover\/([\w-]+)$/, USER, ({ m, res }) => absCover(m[1], res));
 route('POST', '/api/me/follows', USER, ({ user, body }) => follow(user, body));
 route('DELETE', /^\/api\/me\/follows\/([a-z0-9]+)$/, USER, async ({ m, user }) => { await unfollow(user, m[1]); return { ok: true }; });

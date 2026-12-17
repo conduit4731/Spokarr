@@ -572,3 +572,17 @@ details.advanced .muted { font-size: 13px; margin: 0 0 12px; }
 .series-count { right: 8px; }
 .series-new { left: 8px; background: var(--amber); color: #3a2300; }
 .wait-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* Fork: follow tick on a library series, filter/sort/show on the right */
+.series-card { position: relative; }
+.series-card > a { display: block; }
+.series-tick { position: absolute; top: 8px; left: 8px; z-index: 2; cursor: pointer; }
+.series-tick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.series-tick span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(13,18,32,.78); border: 1.5px solid rgba(255,255,255,.45); color: transparent; transition: background .15s, border-color .15s, color .15s; }
+.series-tick span svg { width: 16px; height: 16px; }
+.series-tick:hover span { border-color: #fff; }
+.series-tick input:checked + span { background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; }
+.series-tick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.series-card .series-new { left: 44px; }
+.library-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.library-tools { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+.library-tools .field { margin: 0; min-width: 150px; }

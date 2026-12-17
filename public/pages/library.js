@@ -1,32 +1,71 @@
 // Fork: Lists → Library, the series of the Audiobookshelf library as Audiobookshelf shows them
 import { t } from '../i18n.js';
-import { api, card, empty, errText, esc, icon, view } from '../lib.js';
+import { api, card, empty, errText, esc, icon, toast, view } from '../lib.js';
 
 const cover = (id) => `/api/library/cover/${encodeURIComponent(id)}`;
 let cache = null; // the list of one visit: the series page reads it again without asking the server
 
 const load = async () => (cache = await api('/api/me/library'));
 
-/** A series as a stack of its first covers, its name and how many books - like Audiobookshelf's shelf */
-export const seriesCard = (s) => `<a class="series-card" href="#/library-series?key=${encodeURIComponent(s.key)}" title="${esc(s.name)}">
+/** A series as a stack of its first covers, its name and how many books - like Audiobookshelf's shelf.
+ * The tick in the corner follows the series (its new parts then show up on Discover and below it). */
+export const seriesCard = (s) => `<div class="series-card${s.followName ? ' followed' : ''}" data-key="${esc(s.key)}">
+  <a href="#/library-series?key=${encodeURIComponent(s.key)}" title="${esc(s.name)}">
   <div class="series-stack">${s.books.slice(0, 4).map((b, i) => `<img src="${esc(cover(b.id))}" alt="" loading="lazy" style="--i:${i}">`).join('')}
-    <span class="series-count">${s.books.length}</span>${s.newCount ? `<span class="series-new">${esc(t('library.new', { n: s.newCount }))}</span>` : ''}</div>
-  <div class="card-meta"><div class="t">${esc(s.name)}</div><div class="a">${esc(s.books[0]?.author || '')}</div></div>
-</a>`;
+    <span class="series-count">${s.books.length}</span>${s.followName && s.newCount ? `<span class="series-new">${esc(t('library.new', { n: s.newCount }))}</span>` : ''}</div>
+  <div class="card-meta"><div class="t">${esc(s.name)}</div><div class="a">${esc(s.books[0]?.author || '')}</div></div></a>
+  <label class="series-tick" title="${esc(t(s.followName ? 'follow.unfollow' : 'follow.follow'))}"><input type="checkbox" data-follow ${s.followName ? 'checked' : ''} aria-label="${esc(t('follow.follow'))}: ${esc(s.name)}"><span>${icon.check}</span></label>
+</div>`;
 
-export async function libraryTab(v, head) {
+const SORTS = {
+  name: (a, b) => a.name.localeCompare(b.name, 'de'),
+  new: (a, b) => (b.followName ? b.newCount : -1) - (a.followName ? a.newCount : -1) || SORTS.name(a, b),
+  followed: (a, b) => !!b.followName - !!a.followName || SORTS.name(a, b),
+  books: (a, b) => b.books.length - a.books.length || SORTS.name(a, b),
+};
+const SHOW = { all: () => true, followed: (s) => !!s.followName, unfollowed: (s) => !s.followName };
+const select = (name, keys, current) => `<label class="field"><span>${esc(t('library.' + name))}</span><select data-${name}>${keys.map((k) => `<option value="${k}" ${k === current ? 'selected' : ''}>${esc(t(`library.${name}.${k}`))}</option>`).join('')}</select></label>`;
+
+/** Lists → Library: the series with a follow tick each, filter, sort and show on the right */
+export async function libraryTab(v, head, extra = () => '') {
   let list;
   try { list = await load(); } catch (e) { v.innerHTML = head + empty(icon.warn, errText(e)); return; }
+  const pref = JSON.parse(localStorage.getItem('libraryView') || '{}');
+  const opts = { sort: SORTS[pref.sort] ? pref.sort : 'name', show: SHOW[pref.show] ? pref.show : 'all', q: '' };
   v.innerHTML = head + (list.length
-    ? `<div class="sortbar"><label class="field"><span>${esc(t('library.filter'))}</span><input type="search" data-filter placeholder="${esc(t('library.filterHint'))}"></label></div>
-       <p class="muted" data-n>${esc(t('library.count', { n: list.length }))}</p><div class="series-grid">${list.map(seriesCard).join('')}</div>`
-    : empty(icon.list, t('library.empty')));
-  v.querySelector('[data-filter]')?.addEventListener('input', (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    const shown = list.filter((s) => !q || s.name.toLowerCase().includes(q) || s.books.some((b) => b.author.toLowerCase().includes(q)));
-    v.querySelector('.series-grid').innerHTML = shown.map(seriesCard).join('');
+    ? `<div class="library-bar"><p class="muted" data-n></p>
+        <div class="library-tools"><label class="field"><span>${esc(t('library.filter'))}</span><input type="search" data-filter placeholder="${esc(t('library.filterHint'))}"></label>
+        ${select('sort', Object.keys(SORTS), opts.sort)}${select('show', Object.keys(SHOW), opts.show)}</div></div>
+       <div class="series-grid"></div>`
+    : empty(icon.list, t('library.empty'))) + extra(new Set(list.map((s) => s.key)));
+  const grid = v.querySelector('.series-grid');
+  if (!grid) return;
+  const draw = () => {
+    const q = opts.q.toLowerCase();
+    const shown = list.filter(SHOW[opts.show]).filter((s) => !q || s.name.toLowerCase().includes(q) || s.books.some((b) => b.author.toLowerCase().includes(q))).sort(SORTS[opts.sort]);
+    grid.innerHTML = shown.map(seriesCard).join('');
     v.querySelector('[data-n]').textContent = t('library.count', { n: shown.length });
+  };
+  const keep = () => localStorage.setItem('libraryView', JSON.stringify({ sort: opts.sort, show: opts.show }));
+  v.querySelector('[data-filter]').addEventListener('input', (e) => { opts.q = e.target.value.trim(); draw(); });
+  v.querySelector('[data-sort]').addEventListener('change', (e) => { opts.sort = e.target.value; keep(); draw(); });
+  v.querySelector('[data-show]').addEventListener('change', (e) => { opts.show = e.target.value; keep(); draw(); });
+  grid.addEventListener('change', async (e) => {
+    const box = e.target.closest('[data-follow]');
+    if (!box) return;
+    const card = box.closest('.series-card');
+    const s = list.find((x) => x.key === card.dataset.key);
+    box.disabled = true;
+    try {
+      const r = await api('/api/me/library/follow', { method: 'PUT', body: JSON.stringify({ key: s.key, on: box.checked }) });
+      s.followName = r.following ? r.name : '';
+      if (!r.following) s.newCount = 0;
+      card.classList.toggle('followed', r.following);
+      toast(t(r.following ? 'follow.done' : 'library.unfollowed', { name: s.name }), 'ok');
+    } catch (err) { box.checked = !box.checked; toast(errText(err), 'err'); }
+    box.disabled = false;
   });
+  draw();
 }
 
 /** One library series: its books in part order with the part on the cover, and the way to the missing ones */

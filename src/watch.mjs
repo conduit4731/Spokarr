@@ -94,7 +94,7 @@ export async function unfollow(user, id) {
   // fork: followed from the library and dropped by hand - the library sync leaves it alone from now on
   const u = userOf(user.id);
   if (gone.fromLibrary && u) {
-    u.libraryUnfollowed = [...(u.libraryUnfollowed || []), { kind: gone.kind, name: gone.name }].slice(-1000);
+    u.libraryUnfollowed = [...(u.libraryUnfollowed || []), { kind: gone.kind, name: gone.name, ...(gone.libraryKey ? { key: gone.libraryKey } : {}) }].slice(-1000);
     await save.users();
   }
 }
@@ -461,46 +461,73 @@ let librarySyncedAt = 0;
  * At most LIBRARY_PER_RUN new follows a run; the rest follow on the next runs. Unfollowing one by hand
  * is remembered, so it is not followed again.
  */
+/** The library's series: key -> { name, max owned part, ASIN of the highest owned part, author, radio play } */
+function libraryIndex(items, withAuthors = false) {
+  const series = new Map();
+  const authors = new Map();
+  for (const i of items) {
+    for (const s of i.series || []) {
+      const key = seriesKey(s.name);
+      const cur = series.get(key) || { name: s.name, max: null, asin: '', asinSeq: null, author: i.authors?.[0] || '', radio: false };
+      if ((i.authors || []).some((a) => seriesKey(a) === key)) cur.radio = true;
+      if (s.seq !== null && !(cur.max >= s.seq)) cur.max = s.seq;
+      if (i.asin && !(cur.asinSeq >= (s.seq ?? -1))) { cur.asin = i.asin; cur.asinSeq = s.seq ?? -1; }
+      series.set(key, cur);
+    }
+    if (withAuthors) for (const a of i.authors || []) if (!authors.has(norm(a))) authors.set(norm(a), a);
+  }
+  return { series, authors };
+}
+
+// Audible's name and numbering for a library series, read from the highest owned part with an ASIN:
+// Audiobookshelf's "Dune" is Audible's "Der Wüstenplanet", and a search by the library's name finds nothing.
+async function audibleSeries(s) {
+  const b = s.asin ? await getBook(s.asin).catch(() => null) : null;
+  const list = b?.series || [];
+  const hit = list.find((x) => seriesKey(x.title) === seriesKey(s.name)) || list.find((x) => Number(x.seq) === s.asinSeq) || list[0];
+  if (!hit) return { name: (await seriesByName(s.name, s.author)) || s.name, after: s.max };
+  const seq = parseFloat(String(hit.seq).replace(',', '.'));
+  return { name: hit.title, after: Number.isFinite(seq) ? seq : s.max };
+}
+
+const libraryFollowOf = (user, key) => state.follows.find((f) => f.userId === user.id && f.kind === 'series' && (f.libraryKey === key || seriesKey(f.name) === key));
+
+/** Fork: the tick on a series in Lists → Library - follow it under Audible's name, or stop following it. */
+export async function followLibrarySeries(user, key, on) {
+  const existing = libraryFollowOf(user, key);
+  if (!on) {
+    if (existing) await unfollow(user, existing.id);
+    return { following: false };
+  }
+  user.libraryUnfollowed = (user.libraryUnfollowed || []).filter((x) => x.key !== key && seriesKey(x.name) !== key);
+  if (existing) return { following: true, name: existing.name };
+  const s = libraryIndex(await absItems({ strict: true })).series.get(key);
+  if (!s) throw new UserError('not_found', {}, 404);
+  const target = await audibleSeries(s);
+  const f = await follow(user, { kind: 'series', name: target.name, after: target.after, auto: !!state.settings.general.libraryFollowAuto, fromLibrary: true });
+  const stored = state.follows.find((y) => y.id === f.id);
+  if (stored) { stored.libraryKey = key; stored.fromLibrary = true; }
+  await Promise.all([save.follows(), save.users()]);
+  return { following: true, name: target.name };
+}
+
 export async function syncLibraryFollows({ force = false } = {}) {
   const g = state.settings.general;
   if (!g.libraryFollow || !absEnabled()) return 0;
   if (!force && Date.now() - librarySyncedAt < LIBRARY_EVERY) return 0;
   const owner = state.users.find((u) => u.owner && !u.disabled) || state.users.find((u) => u.role === 'admin' && !u.disabled);
   if (!owner) return 0;
-  const items = await absItems({ strict: true });
+  const { series, authors } = libraryIndex(await absItems({ strict: true }), g.libraryFollowAuthors);
   const excluded = new Set((g.libraryFollowExclude || []).map(seriesKey));
-  const dropped = new Set((owner.libraryUnfollowed || []).map((x) => x.kind + ':' + seriesKey(x.name)));
-  const radioPlay = new Set();
-  const series = new Map(); // key -> { name, max }
-  const authors = new Map();
-  for (const i of items) {
-    for (const s of i.series || []) {
-      const key = seriesKey(s.name);
-      if ((i.authors || []).some((a) => seriesKey(a) === key)) radioPlay.add(key);
-      const cur = series.get(key) || { name: s.name, max: null, asin: '', asinSeq: null, author: i.authors?.[0] || '' };
-      if (s.seq !== null && !(cur.max >= s.seq)) cur.max = s.seq;
-      if (i.asin && !(cur.asinSeq >= (s.seq ?? -1))) { cur.asin = i.asin; cur.asinSeq = s.seq ?? -1; }
-      series.set(key, cur);
-    }
-    if (g.libraryFollowAuthors) for (const a of i.authors || []) if (!authors.has(norm(a))) authors.set(norm(a), a);
-  }
-  // Audible's name and numbering for a library series, read from the highest owned part with an ASIN:
-  // Audiobookshelf's "Dune" is Audible's "Der Wüstenplanet", and a search by the library's name finds nothing.
-  const audibleSeries = async (s) => {
-    const b = s.asin ? await getBook(s.asin).catch(() => null) : null;
-    const list = b?.series || [];
-    const hit = list.find((x) => seriesKey(x.title) === seriesKey(s.name)) || list.find((x) => Number(x.seq) === s.asinSeq) || list[0];
-    if (!hit) return { name: (await seriesByName(s.name, s.author)) || s.name, after: s.max };
-    const seq = parseFloat(String(hit.seq).replace(',', '.'));
-    return { name: hit.title, after: Number.isFinite(seq) ? seq : s.max };
-  };
+  // dropped by hand: by the library's key and by the name it was followed under
+  const dropped = new Set((owner.libraryUnfollowed || []).flatMap((x) => [x.kind + ':' + seriesKey(x.name), ...(x.key ? ['series:' + x.key] : [])]));
   const followed = (kind, name) => state.follows.some((f) => f.userId === owner.id && f.kind === kind && (kind === 'series' ? seriesKey(f.name) === seriesKey(name) : norm(f.name) === norm(name)));
   const todo = [
-    ...[...series].filter(([key]) => !excluded.has(key) && !radioPlay.has(key) && !dropped.has('series:' + key))
+    ...[...series].filter(([key, s]) => !excluded.has(key) && !s.radio && !dropped.has('series:' + key))
       .map(([key, s]) => ({ kind: 'series', name: s.name, after: s.max, lib: s, libKey: key })),
-    ...[...authors.values()].filter((a) => !excluded.has(seriesKey(a)) && !radioPlay.has(seriesKey(a)) && !dropped.has('author:' + seriesKey(a)))
+    ...[...authors.values()].filter((a) => !excluded.has(seriesKey(a)) && !series.get(seriesKey(a))?.radio && !dropped.has('author:' + seriesKey(a)))
       .map((a) => ({ kind: 'author', name: a, after: null })),
-  ].filter((x) => !followed(x.kind, x.name) && !(x.libKey && state.follows.some((f) => f.userId === owner.id && f.libraryKey === x.libKey)));
+  ].filter((x) => !followed(x.kind, x.name) && !(x.libKey && libraryFollowOf(owner, x.libKey)));
   let added = 0;
   for (const x of todo.slice(0, LIBRARY_PER_RUN)) {
     try {
