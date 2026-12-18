@@ -57,7 +57,14 @@ export async function statusResolver({ strict = false } = {}) {
   // Fork: the same part of the same series by the same author counts as owned whatever ASIN the item
   // carries - Audiobookshelf's match often picks another edition's ASIN (the English one for a German
   // reading), and then the book showed as missing although it is in the library.
-  const partKey = (series, seq, author) => `${seriesKey(series)}|${Number(String(seq).replace(',', '.'))}|${author}`;
+  // fork: Audible's "(German Edition)" is no other series; a series followed or linked from the library
+  // answers to its Audible name too ("Thrawn Ascendancy" is "Thrawn - Der Aufstieg" on the shelf)
+  const plain = (name) => seriesKey(String(name || '').replace(/\s*\((german|english|french|spanish|italian|deutsche|englische)\s+(edition|ausgabe)\)\s*$/i, ''));
+  const alias = new Map([
+    ...state.follows.filter((f) => f.kind === 'series' && f.libraryKey).map((f) => [plain(f.name), f.libraryKey]),
+    ...Object.entries(state.settings.general.seriesLinks || {}).map(([k, name]) => [plain(name), k]),
+  ]);
+  const partKey = (series, seq, author) => `${alias.get(plain(series)) || plain(series)}|${Number(String(seq).replace(',', '.'))}|${author}`;
   const byPart = new Map(items.flatMap((i) => (i.series || []).filter((s) => s.seq !== null && i.author)
     .map((s) => [partKey(s.name, s.seq, i.author), i])));
   const reqByAsin = new Map(state.requests.map((r) => [r.asin, r]));

@@ -46,6 +46,12 @@ test('standalone into the series folder as NN - Title, and back out; ABS gets th
   assert.ok(fs.existsSync(path.join(lib, 'Timothy Zahn/Thrawn - Der Aufstieg/03 - Teurer Sieg')), 'the series folder with its other part stays');
 
   await assert.rejects(placeItem('b', 'Thrawn - Der Aufstieg', 'x'), /invalid_part/);
+  // a book right in the library folder, without an author folder
+  mk('Andy Weir - Der Astronaut');
+  (await import('../src/util.mjs')).uncache('abs:items'); // the list was read before this book was added
+  items.push({ id: 'c', path: '/abs/Andy Weir - Der Astronaut', media: { numAudioFiles: 1, metadata: { title: 'Der Astronaut', authorName: 'Andy Weir', seriesName: '' } } });
+  assert.equal((await placeItem('c', '', '')).folder, 'Andy Weir/Der Astronaut');
+  assert.ok(fs.existsSync(path.join(lib, 'Andy Weir/Der Astronaut')) && !fs.existsSync(path.join(lib, 'Andy Weir - Der Astronaut')));
   mk('Timothy Zahn/Thrawn - Der Aufstieg/03 - Drohendes Unheil');
   items[1].path = '/abs/Timothy Zahn/Drohendes Unheil';
   await assert.rejects(placeItem('b', 'Thrawn - Der Aufstieg', '3'), /target_exists/);

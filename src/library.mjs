@@ -124,7 +124,7 @@ async function libraryItem(id) {
   const item = (await absItems({ fresh: true })).find((i) => i.id === id);
   if (!item) throw new UserError('not_found', {}, 404);
   const rel = path.relative(state.settings.abs.libraryMount || LIBRARY_DIR, item.path).split(path.sep);
-  if (rel[0].startsWith('..') || rel.length < 2) throw new UserError('not_found', {}, 404);
+  if (!rel[0] || rel[0].startsWith('..')) throw new UserError('not_found', {}, 404); // a book right in the library folder is fine
   return { item, rel };
 }
 export async function libraryItemInfo(id) {
