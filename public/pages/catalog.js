@@ -115,6 +115,9 @@ async function linkBox(v, name, here) {
   box.className = 'sortbar link-box';
   box.innerHTML = `<label class="field"><span>${esc(t('link.label'))}</span><select name="key"><option value="">${esc(t('link.none'))}</option>${list.map((s) => `<option value="${esc(s.key)}" ${s === cur ? 'selected' : ''}>${esc(s.name)}${s.link && s !== cur ? ' (' + esc(s.link) + ')' : ''}</option>`).join('')}</select></label><button class="btn btn-ghost">${esc(t('link.save'))}</button>`;
   v.querySelector('.sortbar')?.after(box);
+  // "not linked" with no link to remove would do nothing: the button only works when there is something to change
+  const btn = box.querySelector('button'), sync = () => { btn.disabled = !box.key.value && !cur; };
+  box.key.addEventListener('change', sync); sync();
   box.addEventListener('submit', (e) => {
     e.preventDefault();
     busy(box.querySelector('button'), async () => {
