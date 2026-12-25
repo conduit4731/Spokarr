@@ -264,7 +264,12 @@ async function searchAndStart(req, guid) {
     }
   }
   const releases = await findReleases(req.book, req.searchTerm);
-  const rel = guid ? releases.find((r) => r.guid === guid) : releases.find((r) => r.ok);
+  const broken = req.status === 'failed' && req.download && req.message?.code === 'download_failed';
+  // Retry after a failed download (articles missing on Usenet) takes a release that has not failed yet;
+  // when all of them have, the best one again – the cause may have been a full disk
+  if (broken && req.release?.guid) req.failedGuids = [...new Set([...(req.failedGuids || []), req.release.guid])];
+  const rel = guid ? releases.find((r) => r.guid === guid)
+    : releases.find((r) => r.ok && !req.failedGuids?.includes(r.guid)) || releases.find((r) => r.ok);
   const running = req.status === 'downloading' && req.download;
   // "Search again" on a stalled download has to try another release: sending the one that stalled again
   // only deletes what it already has and starts it over from 0 %
@@ -288,7 +293,6 @@ async function searchAndStart(req, guid) {
   // torrent left in Transmission or Deluge was handed back as the "duplicate" of the same release, so
   // Retry took over the broken torrent and failed again at once (#90). A finished download whose
   // import failed stays: adding it again picks it up and imports it once more, without a new download.
-  const broken = req.status === 'failed' && req.download && req.message?.code === 'download_failed';
   if (running || broken) await removeClientDownload(req.download).catch((e) => log('Removing old download failed:', e.message));
   const before = req.message;
   Object.assign(req, { progress: 0, message: null, release: null, nzo: null, download: null, misses: 0, eta: '', stalled: false, lastProgress: 0, progressAt: Date.now(), updatedAt: new Date().toISOString() });

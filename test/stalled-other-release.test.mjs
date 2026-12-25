@@ -68,3 +68,20 @@ test('with no other safe release the stalled download is kept', async () => {
   assert.deepEqual(sab.filter((c) => !c.startsWith('queue ') && !c.startsWith('history ')), []);
   assert.ok(!sab.some((c) => c.includes('delete')), sab.join(' | '));
 });
+
+test('Retry after a failed download skips every release that failed, and starts over when all have', async () => {
+  items = [item(SAME, 'g-same', 950e6), item(OTHER, 'g-other', 700e6)];
+  const r = stalled(3);
+  const fail = () => Object.assign(r, { status: 'failed', stalled: false, message: { code: 'download_failed', params: { error: 'Repair failed' } } });
+  fail();
+  await approveRequest(admin, r.id);
+  assert.equal(r.release.guid, 'g-other');
+  items.push(item(OTHER, 'g-third', 600e6));
+  fail();
+  await approveRequest(admin, r.id);
+  assert.equal(r.release.guid, 'g-third');
+  fail();
+  await approveRequest(admin, r.id);
+  assert.equal(r.status, 'downloading');
+  assert.ok(['g-same', 'g-other'].includes(r.release.guid), r.release.guid);
+});
