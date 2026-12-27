@@ -9,7 +9,7 @@ import { CLIENT_NAMES, clientStatus, removeClientDownload, startClientDownload }
 import { chaptarrEnabled, chaptarrGrab, chaptarrSearchAgain, sendToChaptarr } from './chaptarr.mjs';
 import { libraryTitle } from './util.mjs';
 import { notify } from './notify.mjs';
-import { librarySlot } from './library.mjs';
+import { libraryIndex, librarySlot, seriesKindOf } from './library.mjs';
 import { LIBRARY_DIR, save, state } from './store.mjs';
 import { cleanTitle, firstAuthor, fitBytes, log, logWarn, norm, randomId, realAuthors, safeName, seriesKey, uncache, UserError } from './util.mjs';
 
@@ -67,6 +67,11 @@ export async function statusResolver({ strict = false } = {}) {
   const partKey = (series, seq, author) => `${alias.get(plain(series)) || plain(series)}|${Number(String(seq).replace(',', '.'))}|${author}`;
   const byPart = new Map(items.flatMap((i) => (i.series || []).filter((s) => s.seq !== null && i.author)
     .map((s) => [partKey(s.name, s.seq, i.author), i])));
+  // Fork: a radio play counts by series and part alone - Audible names each episode's script writers, the
+  // library one author for the whole series (Planet Eden from part 7 on showed as missing)
+  const radio = new Set([...(await libraryIndex(items)).values()].filter((s) => seriesKindOf(s) === 'radio').map((s) => s.key));
+  const byEpisode = new Map(items.flatMap((i) => (i.series || []).filter((s) => s.seq !== null && radio.has(seriesKey(s.name)))
+    .map((s) => [partKey(s.name, s.seq, ''), i])));
   const reqByAsin = new Map(state.requests.map((r) => [r.asin, r]));
   const removed = removedCheck(items);
   return (book) => {
@@ -81,6 +86,7 @@ export async function statusResolver({ strict = false } = {}) {
         }
         if (abs) break;
       }
+      for (const s of book.series || []) if (!abs && s.seq) abs = byEpisode.get(partKey(s.title, s.seq, ''));
     }
     if (abs) return { state: 'available', absId: abs.id };
     const req = reqByAsin.get(book.asin);

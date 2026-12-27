@@ -13,6 +13,7 @@ const item = (id, title, author, seriesName) => ({ id, path: `/books/${author}/$
 globalThis.fetch = async () => Response.json({ results: [
   item('dcc2', 'Carls Doomsday Scenario', 'Matt Dinniman', 'Dungeon Crawler Carl #2'),
   item('th2', 'Verborgener Feind', 'Timothy Zahn', 'Thrawn - Der Aufstieg #2'),
+  item('pe7', 'Teil 7', 'Andreas Masuth', 'Planet Eden #7'),
 ] });
 const { statusResolver } = await import('../src/requests.mjs');
 
@@ -22,4 +23,15 @@ test('"(German Edition)" and a linked Audible series name still find the part', 
   assert.equal(status({ asin: 'B0X', title: 'Dungeon Crawler Carl 02 - Carl’s Doomsday Scenario', authors: ['Matt Dinniman'], series: [{ title: 'Dungeon Crawler Carl (German Edition)', seq: '2' }] })?.absId, 'dcc2');
   assert.equal(status({ asin: 'B0Y', title: 'Star Wars Thrawn - Der Aufstieg - Verborgener Feind', authors: ['Timothy Zahn'], series: [{ title: 'Thrawn Ascendancy', seq: '2' }] })?.absId, 'th2');
   assert.equal(status({ asin: 'B0Z', title: 'Anderes', authors: ['Matt Dinniman'], series: [{ title: 'Dungeon Crawler Carl (German Edition)', seq: '3' }] }), null, 'part 3 is not there');
+});
+
+test('a radio play part is owned whoever Audible names as author, a book series still needs the author', async () => {
+  const part = (seq, author = 'Markus Topf') => ({ asin: `B0PE${seq}`, title: `Planet Eden ${seq}`, authors: [author], series: [{ title: 'Planet Eden', seq }] });
+  assert.equal((await statusResolver())(part('7')), null, 'not marked as a radio play');
+  state.settings.general.seriesKinds = { 'planet eden': { kind: 'radio', name: 'Planet Eden' } };
+  const status = await statusResolver();
+  assert.equal(status(part('7'))?.absId, 'pe7');
+  assert.equal(status(part('8')), null, 'part 8 is not there');
+  assert.equal(status(part('')), null, 'no part number');
+  assert.equal(status({ asin: 'B0W', title: 'x', authors: ['Someone'], series: [{ title: 'Dungeon Crawler Carl', seq: '2' }] }), null);
 });

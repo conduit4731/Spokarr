@@ -38,9 +38,9 @@ export function autoKind({ key, dir = [], authors = [] }) {
 export const seriesKindOf = (s) => state.settings.general.seriesKinds?.[s.key]?.kind || autoKind(s);
 
 /** The library's series: key -> { key, name, books, dir (the folder its parts share), authors } */
-export async function libraryIndex() {
+export async function libraryIndex(items = null) {
   const series = new Map();
-  for (const i of await absItems()) {
+  for (const i of items || await absItems()) {
     for (const s of i.series || []) {
       const key = seriesKey(s.name);
       const cur = series.get(key) || { key, name: s.name, books: [], dir: [], authors: [] };

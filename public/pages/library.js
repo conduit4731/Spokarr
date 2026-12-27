@@ -1,6 +1,6 @@
 // Fork: Lists → Library, the series of the Audiobookshelf library as Audiobookshelf shows them
 import { t } from '../i18n.js';
-import { api, busy, card, date, empty, errText, esc, icon, modal, post, releaseRows, spinner, toast, view } from '../lib.js';
+import { api, badge, busy, card, date, empty, errText, esc, icon, modal, post, releaseRows, spinner, toast, view } from '../lib.js';
 import { isAdmin } from '../session.js';
 
 const cover = (id) => `/api/library/cover/${encodeURIComponent(id)}`;
@@ -142,7 +142,7 @@ export async function pageLibrarySeries(key, { quiet = false } = {}) {
       <form class="field" data-publisher><span>${esc(t('library.publisher'))}</span><div class="btn-row"><input type="url" name="url" value="${esc(pub.url || '')}" placeholder="https://shop.holysoft.de/serien/…"><button class="btn btn-sm btn-ghost">${esc(t('settings.save'))}</button></div><small>${esc(t('library.publisherHint'))}${pub.checkedAt ? ' · ' + esc(t('library.publisherListed', { n: pub.count })) : ''}</small></form>` : ''}
     </details>` : '';
   const bookCard = (b) => `<a class="card" href="${b.asin && /^[A-Z0-9]{10}$/.test(b.asin) ? '#/book/' + b.asin : radio ? '#/library-series?key=' + encodeURIComponent(key) : '#/list?kind=series&name=' + encodeURIComponent(audible)}" title="${esc(b.title)}">
-      <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}</div>
+      <div class="cover-box"><img class="cover" src="${esc(cover(b.id))}" alt="" loading="lazy">${b.seq !== null ? `<span class="seq-badge">#${esc(b.seq)}</span>` : ''}${radio ? badge({ state: 'available' }) : ''}</div>
       <div class="card-meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></a>`;
   // an admin opens a missing episode to pick its release by hand (one in SABnzbd already is not offered)
   const pickable = (g) => isAdmin() && !['loading', 'processing'].includes(g.state);
